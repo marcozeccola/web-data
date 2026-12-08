@@ -1,0 +1,6 @@
+# downloaded and derived data: re-create with the scripts in src/
+/data/
+__pycache__/
+*.pyc
+# course material, not ours to publish
+slides/
