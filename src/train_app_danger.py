@@ -2,6 +2,7 @@
 
   horizon h = 1, 2, 3  the model of the third experiment (train_horizon.py: KNOWN + WEATHER inputs,
                        same make_model), here trained on every available winter, France and Italy.
+                       Its test scores are those of train_horizon.py.
                        Input: levels known up to the last bulletin X, weather up to X + h
                        (observed, then the bias-corrected forecast). Target: level of X + h.
   nowcast              weather-only model (as in the first experiment) for zones that have published

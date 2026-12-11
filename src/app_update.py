@@ -43,28 +43,30 @@ from download_forecasts import HOURLY
 from download_gulliver import ACTIVITY, BASE as GULLIVER_BASE, PAUSE as GULLIVER_PAUSE
 from download_weather import DAILY, REF_ELEVATION
 from train_horizon import RAW_WEATHER, apply_correction, hourly_to_daily, known_levels
-from train_snow import FAMILIES, FAMILY, band_weather, clean_routes, predict, route_features, snow_features
+from train_snow import FAMILIES, FAMILY, clean_routes, predict, route_features, snow_features
 
 TZ = ZoneInfo("Europe/Rome")
 DAY = pd.Timedelta(days=1)
 N_DAYS = 3                 # today, tomorrow, the day after
+# Minimum hours between two downloads of the same source; Gulliver's is part of its permission.
 BULLETIN_TTL_H = 1.0
 FORECAST_TTL_H = 3.0
 GULLIVER_TTL_H = 2.0
-MAX_PAGES = 5
+MAX_PAGES = 5              # newest Gulliver pages read per round (30 reports each)
 FULL_SEASONS = ["2024/25", "2025/26"]   # complete winters used for popularity
-WEIGHTS = {"snow": 0.60, "weather": 0.25, "snow_cover": 0.15, "crowd": 0.0}
+WEIGHTS = {"snow": 0.60, "weather": 0.25, "snow_cover": 0.15, "crowd": 0.0}  # hand-set defaults
 DAYTIME = (8, 16)          # local hours used for the weather of the day (08:00-15:59)
 LIVE = RAW / "live"
 OUT = WEB / "data"
 ARCHIVE_API = "https://archive-api.open-meteo.com/v1/archive"
 FORECAST_API = "https://api.open-meteo.com/v1/forecast"
 NAMES_URL = "https://regions.avalanches.org/micro-regions_names/it.json"
-EXTRA_HOURLY = ["cloud_cover", "freezing_level_height"]
+EXTRA_HOURLY = ["cloud_cover", "freezing_level_height"]  # for the weather of the day, not for the models
 REGION_NAME = {"IT-21": "Piemonte", "IT-23": "Valle d'Aosta"}
 
 
 def log(msg: str) -> None:
+    """Print immediately, so progress is visible when run by app_serve.py."""
     print(msg, flush=True)
 
 
@@ -89,6 +91,7 @@ def fetch_json(s: requests.Session, url: str, params: dict | None = None, tries:
 
 
 def age_hours(path) -> float:
+    """Hours since the file was last written."""
     return (time.time() - path.stat().st_mtime) / 3600
 
 
@@ -102,6 +105,11 @@ def r1(v, nd=1):
 # ---------------------------------------------------------------- bulletins
 
 def update_bulletins(s, today: pd.Timestamp) -> dict:
+    """Download the AINEVA files of the last 7 days and of the target days.
+
+    Files of yesterday onwards are re-checked every BULLETIN_TTL_H hours, since a bulletin can be
+    published late or amended; older files are final and never requested again.
+    """
     folder = RAW / "aineva"
     folder.mkdir(parents=True, exist_ok=True)
     status = {"requested": 0, "new_or_updated": 0, "errors": 0}
@@ -117,7 +125,7 @@ def update_bulletins(s, today: pd.Timestamp) -> dict:
         except requests.RequestException:
             status["errors"] += 1
             continue
-        # the site answers 200 with an HTML page when a file does not exist (yet)
+        # The server answers a missing file with HTTP 200 and an HTML page: keep JSON bodies only.
         if r.status_code == 200 and r.text.lstrip().startswith("{"):
             if not path.exists() or path.read_bytes() != r.content:
                 status["new_or_updated"] += 1
@@ -127,7 +135,13 @@ def update_bulletins(s, today: pd.Timestamp) -> dict:
 
 
 def danger_table(zones: pd.DataFrame, days: list[pd.Timestamp], feat: pd.DataFrame, models: dict) -> tuple[dict, dict]:
-    """Per day and zone: official bands and problems, or an estimate. Returns (by_day, freshness)."""
+    """Per day and zone: the official bands and problems, or a model estimate when the bulletin for
+    that day is not out. Returns (by_day, freshness).
+
+    The estimate uses the horizon model for h = days since the zone's last bulletin (1-3), else the
+    weather-only nowcast. It is never below the last published level: the model is a fallback, not a
+    reason to announce a lower danger than the forecasters did.
+    """
     levels = parse_aineva().assign(country="IT")
     levels = levels[levels.zone_id.isin(zones.zone_id)]
     known = known_levels(levels).set_index(["zone_id", "X"])
@@ -145,6 +159,7 @@ def danger_table(zones: pd.DataFrame, days: list[pd.Timestamp], feat: pd.DataFra
                           "source_date": f"{t:%Y-%m-%d}", "published": info["published"],
                           "tendency": info["tendency"]}
                 continue
+            # last bulletin of the zone in the 7 days before t
             past = levels[(levels.zone_id == z) & (levels.date < t) & (levels.date >= t - 7 * DAY)]
             last = past.loc[past.date.idxmax()] if len(past) else None
             h = (t - last.date).days if last is not None else None
@@ -161,7 +176,7 @@ def danger_table(zones: pd.DataFrame, days: list[pd.Timestamp], feat: pd.DataFra
                 x, m, method = w[models["weather"]], models["nowcast"], "weather_only"
             proba = m.predict_proba(x)[0]
             pred = int(m.classes_[proba.argmax()])
-            full = np.zeros(5)
+            full = np.zeros(5)  # probabilities of levels 1-5, also those the model never saw
             full[np.asarray(m.classes_, int) - 1] = proba
             e = {"estimated": True, "method": method, "proba": [round(float(p), 3) for p in full],
                  "model_level": pred, "horizon": h}
@@ -169,6 +184,7 @@ def danger_table(zones: pd.DataFrame, days: list[pd.Timestamp], feat: pd.DataFra
                 lvl_last = int(last.danger)
                 lvl = max(pred, lvl_last)  # never below the last published level
                 src = parsed.get(last.date, {}).get(z)
+                # keep the elevation bands of the last bulletin, raised by the estimated change
                 shift = lvl - lvl_last
                 bands = [[lo, hi, int(min(5, v + shift)), per] for lo, hi, v, per in src["bands"]] if src \
                     else [[None, None, lvl, "all"]]
@@ -191,12 +207,18 @@ def danger_table(zones: pd.DataFrame, days: list[pd.Timestamp], feat: pd.DataFra
 # ---------------------------------------------------------------- weather
 
 def zone_params(zones: pd.DataFrame) -> dict:
+    """Open-Meteo parameters asking for every zone in one request, at the reference elevation."""
     return {"latitude": ",".join(map(str, zones.lat)), "longitude": ",".join(map(str, zones.lon)),
             "elevation": ",".join([str(REF_ELEVATION)] * len(zones)), "timezone": "Europe/Rome"}
 
 
 def get_weather(s, zones: pd.DataFrame, today: pd.Timestamp) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
-    """Daily series per zone (archive up to yesterday, then bias-corrected forecast) and hourly forecast."""
+    """Model inputs and the weather of the day.
+
+    Returns: daily series per zone from 1 October (archive up to yesterday, then the bias-corrected
+    forecast for the days the archive does not cover yet), the weather of each target day for the
+    page, and freshness information.
+    """
     folder = LIVE / "weather"
     folder.mkdir(parents=True, exist_ok=True)
     fresh = {}
@@ -215,7 +237,10 @@ def get_weather(s, zones: pd.DataFrame, today: pd.Timestamp) -> tuple[pd.DataFra
     for z, a in zip(zones.zone_id, arch or []):
         f = pd.DataFrame(a["daily"]).rename(columns={"time": "date"}).rename(columns=WEATHER_NAMES)
         frames.append(f.assign(zone_id=z))
-    archive = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["zone_id", "date"] + RAW_WEATHER)
+    if frames:
+        archive = pd.concat(frames, ignore_index=True)
+    else:
+        archive = pd.DataFrame(columns=["zone_id", "date"] + RAW_WEATHER)
     archive["date"] = pd.to_datetime(archive.date)
     archive = archive.dropna(subset=RAW_WEATHER)
     fresh["archive_until"] = f"{archive.date.max():%Y-%m-%d}" if len(archive) else None
@@ -237,7 +262,8 @@ def get_weather(s, zones: pd.DataFrame, today: pd.Timestamp) -> tuple[pd.DataFra
             fc_raw, fc_path = json.loads(cached[-1].read_text(encoding="utf-8")), cached[-1]
     if fc_raw is None:
         raise SystemExit("no weather forecast available (Open-Meteo unreachable and nothing cached today)")
-    fresh["forecast_fetched"] = datetime.fromtimestamp(fc_path.stat().st_mtime, timezone.utc).isoformat(timespec="minutes")
+    fetched = datetime.fromtimestamp(fc_path.stat().st_mtime, timezone.utc)
+    fresh["forecast_fetched"] = fetched.isoformat(timespec="minutes")
 
     corr = pd.read_csv(RESULTS / "horizon_bias_correction.csv")
     daily, hourly = [], []
@@ -249,7 +275,7 @@ def get_weather(s, zones: pd.DataFrame, today: pd.Timestamp) -> tuple[pd.DataFra
         daily.append(d.merge(sun, on="date", how="left"))
         hourly.append(h.assign(zone_id=z))
     fc = pd.concat(daily, ignore_index=True)
-    # lead time: days after today (past days and today use the 1-day correction, the closest measured)
+    # Lead time = days after today. Past days and today use the 1-day correction, the closest measured.
     fc["lead"] = ((fc.date - today).dt.days).clip(1, 4)
     fc_corr = apply_correction(fc[["zone_id", "date", "lead"] + RAW_WEATHER], corr)
     have = set(zip(archive.zone_id, archive.date))
@@ -279,7 +305,12 @@ def day_weather(h: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------- Gulliver reports
 
 def latest_reports(s) -> tuple[pd.DataFrame, dict]:
-    """On-disk reports + the newest pages of the site (gently). Report texts and titles are dropped."""
+    """Reports on disk plus the newest pages of the site. Report texts and titles are dropped.
+
+    To respect Gulliver's conditions, a round runs at most every GULLIVER_TTL_H hours, reads pages one
+    at a time GULLIVER_PAUSE seconds apart, and stops at the first page with a known report or after
+    MAX_PAGES pages.
+    """
     drop = ["text", "title", "text_words"]
     base = pd.read_parquet(PROCESSED / "gulliver_reports.parquet").drop(columns=drop)
     known = set(base.report_id)
@@ -323,8 +354,8 @@ def latest_reports(s) -> tuple[pd.DataFrame, dict]:
             known |= {int(i["ID"]) for i in page_items}
         else:
             status["status"] = "stopped at the page limit"
-    status["last_fetch"] = datetime.fromtimestamp(
-        max((f.stat().st_mtime for f in folder.glob("*_p*.json")), default=0), timezone.utc).isoformat(timespec="minutes")
+    last_fetch = max((f.stat().st_mtime for f in folder.glob("*_p*.json")), default=0)
+    status["last_fetch"] = datetime.fromtimestamp(last_fetch, timezone.utc).isoformat(timespec="minutes")
     new = parse_reports(items).drop(columns=drop) if items else base.iloc[:0]
     new = new[~new.report_id.isin(base.report_id)]
     status["new_reports"] = int(len(new))
@@ -364,6 +395,7 @@ def snow_lines(zones: pd.DataFrame, reports: pd.DataFrame, today: pd.Timestamp) 
 # ---------------------------------------------------------------- outputs
 
 def zone_names(s) -> tuple[dict, str]:
+    """Italian names of the EAWS micro-regions (cached for 30 days) and a note on their source."""
     path = LIVE / "micro-regions_names_it.json"
     if not path.exists() or age_hours(path) > 24 * 30:
         data = fetch_json(s, NAMES_URL, tries=2)
@@ -376,6 +408,7 @@ def zone_names(s) -> tuple[dict, str]:
 
 
 def zone_geojson(zones: pd.DataFrame, names: dict, by_day: dict, days: list) -> dict:
+    """Zone polygons for the map, simplified and rounded to keep the file small, with each day's level."""
     keep = set(zones.zone_id)
     feats = []
     for reg in ("IT-21", "IT-23"):
@@ -411,6 +444,7 @@ def plain(v):
 
 
 def write_json(name: str, obj) -> int:
+    """Write compact, strict JSON to web/data/ and return its size in bytes."""
     path = OUT / name
     text = json.dumps(plain(obj), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     path.write_text(text, encoding="utf-8")
@@ -451,7 +485,7 @@ def main() -> None:
 
     # snow model for every route and target day
     rows = pd.concat([rf.assign(date=t) for t in days], ignore_index=True)
-    x = snow_features(rows, feat, band_weather(series.drop(columns="source")))
+    x = snow_features(rows, series.drop(columns="source"), feat)
     p = predict(snow_model, x, snow_model["method"])
     x["snow_model"] = p["score"]
     x["type"] = np.array(FAMILIES)[p["proba"].argmax(axis=1)]
@@ -460,6 +494,7 @@ def main() -> None:
     cum = sc.cumulative_weather(feat)
     sl = snow_lines(zones, reports, today)
     stats = sc.crowd_stats(routes, reports, today, FULL_SEASONS)
+    # crowd_score is 1 - exp(-activity / ref): the 90th percentile of popularity scores 1 - exp(-2.3) = 0.9
     ref = float(stats.base[stats.base > 0].quantile(0.9)) / 2.3
 
     meta_days, sizes = [], {}
@@ -475,7 +510,8 @@ def main() -> None:
         wd["score"] = sc.weather_score(wd.cloud.to_numpy(), wd.gust.to_numpy(), wd.precip.to_numpy(), wd.t.to_numpy())
         d = d.merge(wd[["zone_id", "score"]].rename(columns={"score": "weather"}), on="zone_id", how="left")
         d = d.merge(sl, on="zone_id", how="left")
-        d["portage"], d["cover"] = sc.snow_cover_score(d.snow_line.to_numpy(), d.alt_start.to_numpy(), d.alt_top.to_numpy())
+        d["portage"], d["cover"] = sc.snow_cover_score(d.snow_line.to_numpy(), d.alt_start.to_numpy(),
+                                                       d.alt_top.to_numpy())
         d = d.merge(stats[["route_id"]].assign(crowd=sc.crowd_score(stats, t, ref)), on="route_id", how="left")
         d["score"] = (WEIGHTS["snow"] * (d.snow - 1) / 4 + WEIGHTS["weather"] * d.weather.fillna(0.5)
                       + WEIGHTS["snow_cover"] * d.cover)
@@ -512,10 +548,11 @@ def main() -> None:
                    "zones": zone_out, "cols": cols, "rows": out_rows}
         fname = f"day_{k}.json"
         sizes[fname] = write_json(fname, day_obj)
-        meta_days.append({"offset": k, "date": f"{t:%Y-%m-%d}", "weekday": t.day_name()[:3], "is_weekend": t.dayofweek >= 5,
-                          "file": fname, "official_zones": len(off), "estimated_zones": len(est),
-                          "missing_zones": len(miss),
-                          "estimated_methods": pd.Series([danger[t][z]["method"] for z in est]).value_counts().to_dict()})
+        methods = pd.Series([danger[t][z]["method"] for z in est]).value_counts().to_dict()
+        meta_days.append({"offset": k, "date": f"{t:%Y-%m-%d}", "weekday": t.day_name()[:3],
+                          "is_weekend": t.dayofweek >= 5, "file": fname, "official_zones": len(off),
+                          "estimated_zones": len(est), "missing_zones": len(miss),
+                          "estimated_methods": methods})
         log(f"{t:%Y-%m-%d}: {len(off)} zones official, {len(est)} estimated, {len(miss)} missing")
 
     # static route information

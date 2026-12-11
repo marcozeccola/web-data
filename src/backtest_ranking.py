@@ -28,12 +28,14 @@ from scipy.stats import spearmanr
 import scoring as sc
 from build_dataset import IT_REGIONS, weather_features
 from common import MODELS, PROCESSED, RESULTS
-from train_snow import TEST_SEASON, TRAIN_SEASON, fit, labelled_rows, predict
+from train_snow import TEST_SEASON, fit, labelled_rows, predict, split
 
+# K + 1 routes at least: with K routes or fewer, the top K is the whole day and ranks nothing.
 MIN_ROUTES, K, N_SHUFFLES = 4, 3, 50
 
 
 def ndcg(rel_sorted: np.ndarray, rel_all: np.ndarray, k: int) -> float:
+    """nDCG@k of relevances in ranked order; NaN when no route of the day has any relevance."""
     disc = 1 / np.log2(np.arange(2, k + 2))
     ideal = np.sort(rel_all)[::-1][:k]
     best = float(np.sum(ideal * disc[:len(ideal)]))
@@ -41,6 +43,8 @@ def ndcg(rel_sorted: np.ndarray, rel_all: np.ndarray, k: int) -> float:
 
 
 def day_metrics(score: np.ndarray, rating: np.ndarray, rng) -> dict:
+    """Ranking metrics of one day. A tiny random jitter breaks ties, so that routes with equal scores
+    are not ranked in the arbitrary order of the table."""
     jitter = rng.random(len(score)) * 1e-9
     order = np.argsort(-(score + jitter))
     rel = rating - 1
@@ -51,9 +55,11 @@ def day_metrics(score: np.ndarray, rating: np.ndarray, rng) -> dict:
 
 def main() -> None:
     x, routes = labelled_rows()
+    # Same scoring method as the app, but the model is refit on the training winters only: the saved
+    # model has also seen the test winter.
     saved = MODELS / "snow_model.joblib"
     method = joblib.load(saved)["method"] if saved.exists() else "rating model"
-    m = fit(x[x.season == TRAIN_SEASON])
+    m = fit(split(x)[0])
 
     # one target per reported route and day of the test winter
     test = x[(x.season == TEST_SEASON) & x.rating.notna()]
@@ -78,6 +84,7 @@ def main() -> None:
     for t, g in td.groupby("date"):
         if len(g) < MIN_ROUTES:
             continue
+        # only reports up to the day before: the reports of day t are the outcome being predicted
         obs = sc.observation_estimate(g, t, t - pd.Timedelta(days=1), rep, cum, m["type_rating"])
         g = g.merge(obs, on="key", how="left")
         g["blend"] = sc.blend(g.model.to_numpy(), g.obs_value.to_numpy(), g.obs_weight.to_numpy())

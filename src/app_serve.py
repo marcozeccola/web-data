@@ -19,7 +19,8 @@ from common import WEB
 
 
 class Server(http.server.ThreadingHTTPServer):
-    # on Windows SO_REUSEADDR lets a second server bind a port that is already in use: refuse instead
+    # On Windows SO_REUSEADDR lets a second server bind a port that is already in use, so a stale
+    # server would silently keep answering. Leave it off there, so binding fails with a clear error.
     allow_reuse_address = os.name != "nt"
 
 

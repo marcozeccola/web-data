@@ -30,7 +30,8 @@ OUT = RESULTS / "figures"
 TEST_SEASON = "2025/26"
 TIMELINE_ZONE = "IT-21-TO-03"
 
-SURFACE, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
+# palette shared by all figures
+SURFACE, INK, INK2, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#e1e0d9", "#c3c2b7"
 FR, IT, BOTH, BASE = "#2a78d6", "#eb6834", "#1baf7a", "#b4b2aa"  # France, Italy, France + Italy, baselines
 
 plt.rcParams.update({
@@ -45,18 +46,21 @@ plt.rcParams.update({
 
 
 def save(fig, name: str) -> None:
+    """Write the figure to results/figures/ and free it."""
     fig.savefig(OUT / name, dpi=200, bbox_inches="tight", pad_inches=0.25)
     plt.close(fig)
     print("wrote", name)
 
 
 def title(fig, text: str, sub: str = "") -> None:
+    """Left-aligned title with an optional subtitle, above the axes."""
     fig.suptitle(text, x=0.01, y=1.0, ha="left", va="bottom", fontsize=16, fontweight="bold")
     if sub:
         fig.text(0.01, 0.985, sub, ha="left", va="top", fontsize=11.5, color=INK2)
 
 
 def hbars(ax, labels, values, colors, fmt="{:.2f}", xlim=None) -> None:
+    """Horizontal bars, first label on top, each with its value written at the end of the bar."""
     y = np.arange(len(labels))[::-1]
     ax.barh(y, values, height=0.62, color=colors)
     ax.set_yticks(y, labels)
@@ -71,6 +75,7 @@ def hbars(ax, labels, values, colors, fmt="{:.2f}", xlim=None) -> None:
 
 
 def rings(geometry: dict) -> list[np.ndarray]:
+    """Outer rings (lon, lat) of a GeoJSON Polygon or MultiPolygon."""
     polys = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
     return [np.asarray(p[0])[:, :2] for p in polys]
 
@@ -90,15 +95,18 @@ def study_area(zones: pd.DataFrame) -> None:
         for r in rings(geom):
             ax.fill(r[:, 0], r[:, 1], facecolor=color, alpha=0.55, edgecolor=SURFACE, linewidth=1.2)
     ax.scatter(zones.lon, zones.lat, s=9, color=INK, zorder=3)
-    ax.set_aspect(1 / np.cos(np.deg2rad(45.3)))
+    ax.set_aspect(1 / np.cos(np.deg2rad(45.3)))  # equal km in both directions at the area's latitude
     ax.grid(False)
     ax.set_xlabel("Longitude (°E)")
     ax.set_ylabel("Latitude (°N)")
     n_fr, n_it = (zones.country == "FR").sum(), (zones.country == "IT").sum()
     ax.legend(handles=[
-        Patch(facecolor=FR, alpha=0.55, label=f"France: {n_fr} massifs, winters 2016/17 to 2025/26 (training)"),
-        Patch(facecolor=IT, alpha=0.55, label=f"Italy: {n_it} zones of Piemonte and Valle d'Aosta,\n2024/25 and 2025/26 (test)"),
-        plt.Line2D([], [], marker="o", color=INK, linestyle="", markersize=4, label="Weather point (one per zone, at 2000 m)"),
+        Patch(facecolor=FR, alpha=0.55,
+              label=f"France: {n_fr} massifs, winters 2016/17 to 2025/26 (training)"),
+        Patch(facecolor=IT, alpha=0.55,
+              label=f"Italy: {n_it} zones of Piemonte and Valle d'Aosta,\n2024/25 and 2025/26 (test)"),
+        plt.Line2D([], [], marker="o", color=INK, linestyle="", markersize=4,
+                   label="Weather point (one per zone, at 2000 m)"),
     ], loc="lower left", bbox_to_anchor=(0.0, -0.3), fontsize=11)
     title(fig, "Study area", "Avalanche bulletin zones on the two sides of the western Alps")
     save(fig, "1_study_area.png")
@@ -213,6 +221,7 @@ def forecaster_tendency() -> None:
     save(fig, "5_forecaster_tendency.png")
 
 
+# readable names of the model inputs
 NICE = {
     "danger_lag1": "Yesterday's danger level", "tendency_prev": "Tendency announced yesterday",
     "snow_lag1": "Yesterday's snowfall", "day_of_season": "Day of the season",
@@ -254,6 +263,7 @@ def timeline() -> None:
           & (p.zone_id == TIMELINE_ZONE)].sort_values("date")
     fig, ax = plt.subplots(figsize=(13, 4.6))
     ax.step(p.date, p.danger, where="mid", color=INK, linewidth=2, label="Published bulletin")
+    # shifted up slightly so the two lines stay visible where they coincide
     ax.step(p.date, p.pred + 0.06, where="mid", color=FR, linewidth=2,
             label="Model trained on France, weather only")
     ax.set_yticks([1, 2, 3, 4, 5])

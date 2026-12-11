@@ -1,0 +1,60 @@
+labelled reports with weather: train 49861 (15 winters), test 3477
+season
+2010/11    4675
+2011/12    3869
+2012/13    5121
+2013/14    5838
+2014/15    4531
+2015/16    2705
+2016/17    3554
+2017/18    3652
+2018/19    2503
+2019/20    2456
+2020/21    2295
+2021/22    1569
+2022/23    2234
+2023/24    2429
+2024/25    2430
+learning curve (test winter):
+  1 winters, weather + route: spearman 0.257, family_accuracy 0.433, family_macro_f1 0.339, family_log_loss 1.412
+  1 winters, + physical indices: spearman 0.255, family_accuracy 0.444, family_macro_f1 0.360, family_log_loss 1.408
+  2 winters, weather + route: spearman 0.270, family_accuracy 0.485, family_macro_f1 0.372, family_log_loss 1.243
+  2 winters, + physical indices: spearman 0.264, family_accuracy 0.485, family_macro_f1 0.381, family_log_loss 1.244
+  4 winters, weather + route: spearman 0.313, family_accuracy 0.500, family_macro_f1 0.405, family_log_loss 1.195
+  4 winters, + physical indices: spearman 0.328, family_accuracy 0.510, family_macro_f1 0.413, family_log_loss 1.187
+  8 winters, weather + route: spearman 0.345, family_accuracy 0.525, family_macro_f1 0.391, family_log_loss 1.154
+  8 winters, + physical indices: spearman 0.355, family_accuracy 0.519, family_macro_f1 0.399, family_log_loss 1.151
+  15 winters, weather + route: spearman 0.382, family_accuracy 0.549, family_macro_f1 0.393, family_log_loss 1.138
+  15 winters, + physical indices: spearman 0.379, family_accuracy 0.543, family_macro_f1 0.396, family_log_loss 1.131
+cross-validation on the training seasons:
+                mae  spearman
+method                       
+average       0.692     0.375
+rating model  0.664     0.377
+type model    0.730     0.240
+chosen for the app: rating model
+target                         method    n   mae  rmse  spearman  pearson  accuracy  macro_f1  log_loss  brier  chosen
+rating        baseline: training mean 3280 0.756 0.892       NaN      NaN       NaN       NaN       NaN    NaN   False
+rating         baseline: monthly mean 3280 0.741 0.896     0.072    0.071       NaN       NaN       NaN    NaN   False
+rating                   rating model 3280 0.660 0.821     0.379    0.387       NaN       NaN       NaN    NaN    True
+rating                     type model 3280 0.721 0.866     0.246    0.255       NaN       NaN       NaN    NaN   False
+rating                        average 3280 0.687 0.835     0.384    0.389       NaN       NaN       NaN    NaN   False
+family baseline: most frequent family 3466   NaN   NaN       NaN      NaN     0.284     0.089     9.889  1.432   False
+family baseline: training frequencies 3466   NaN   NaN       NaN      NaN     0.284     0.089     1.542  0.776   False
+family                     type model 3466   NaN   NaN       NaN      NaN     0.543     0.396     1.131  0.597   False
+most useful inputs of the rating model (MAE increase when shuffled):
+        feature  mae_increase    std
+      radiation        0.0225 0.0033
+     powder_age        0.0112 0.0007
+    gust_max_3d        0.0071 0.0012
+   top_snow_14d        0.0068 0.0009
+     top_t_mean        0.0057 0.0004
+    top_snow_7d        0.0054 0.0004
+  day_of_season        0.0050 0.0011
+       gust_max        0.0049 0.0011
+     loose_snow        0.0045 0.0005
+         t_mean        0.0041 0.0003
+          clear        0.0034 0.0011
+low_snow_season        0.0033 0.0010
+test predictions: score range 2.66-4.34
+saved C:\Users\marco\Documents\polimi\web data\models\snow_model.joblib (trained on ['2010/11', '2011/12', '2012/13', '2013/14', '2014/15', '2015/16', '2016/17', '2017/18', '2018/19', '2019/20', '2020/21', '2021/22', '2022/23', '2023/24', '2024/25', '2025/26'], 53338 reports)

@@ -1,11 +1,15 @@
 """Download daily historical weather from Open-Meteo for every bulletin zone.
 
-One point per zone (centre of the French massif / of the Italian micro-region), with temperatures
-downscaled to a common reference elevation. One request per zone and winter (1 Oct - 31 May).
+One point per zone (centre of the French massif or of the Italian micro-region). Open-Meteo is asked
+for the weather at a fixed elevation of 2000 m rather than at the model grid's own elevation, so that
+zones with very different terrain are described at the same height. One request per zone and winter
+(1 October - 31 May; October gives the snowpack history before the first bulletins).
 
 Output: data/raw/weather/<zone_id>_<first year of the season>.json and data/processed/zones.csv
-The free API is rate limited, so requests are paced and the script waits when it is told to.
-Existing files are skipped, so it can be re-run until complete.
+The free API is rate limited, so requests are paced and the script backs off when it is told to.
+Existing files are skipped, so it can be re-run until complete. An optional argument moves the
+first Italian winter back (e.g. `python download_weather.py 2010`), for the snow model, which is
+trained on Gulliver reports and needs no bulletins.
 """
 from __future__ import annotations
 
@@ -25,8 +29,8 @@ DAILY = [
     "wind_speed_10m_max", "wind_gusts_10m_max", "wind_direction_10m_dominant",
     "shortwave_radiation_sum",
 ]
-FR_FIRST_SEASON, IT_FIRST_SEASON, LAST_SEASON = 2016, 2024, 2025
-PAUSE = 5.0  # seconds between requests
+FR_FIRST_SEASON, IT_FIRST_SEASON, LAST_SEASON = 2016, 2024, 2025  # first calendar year of each winter
+PAUSE = 5.0  # seconds between requests, to stay within the free API's per-minute limit
 OUT = RAW / "weather"
 
 
@@ -44,6 +48,7 @@ def ring_centroid(ring: list[list[float]]) -> tuple[float, float, float]:
 
 
 def centroid(geometry: dict) -> tuple[float, float]:
+    """Area-weighted centroid (lon, lat) of a GeoJSON Polygon or MultiPolygon, ignoring holes."""
     polys = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
     parts = [ring_centroid(p[0]) for p in polys]
     total = sum(p[2] for p in parts) or 1.0
@@ -51,11 +56,12 @@ def centroid(geometry: dict) -> tuple[float, float]:
 
 
 def load_zones() -> list[dict]:
+    """Bulletin zones with their weather point: French Alpine massifs, then Italian micro-regions."""
     zones = []
     fr = json.loads((RAW / "massifs_fr.geojson").read_text(encoding="utf-8"))
     for f in fr["features"]:
         p = f["properties"]
-        if p["code"] <= 23:  # Alpine massifs
+        if p["code"] <= 23:  # codes 1-23 are the Alps; the rest are the Pyrenees and Corsica
             zones.append({"zone_id": f"FR-{p['code']:02d}", "country": "FR", "name": p["title"],
                           "lon": p["lon_center"], "lat": p["lat_center"]})
     today = date.today().isoformat()
@@ -64,7 +70,7 @@ def load_zones() -> list[dict]:
         for f in it["features"]:
             p = f["properties"]
             if p.get("end_date") and p["end_date"] < today:
-                continue  # boundary no longer in use
+                continue  # superseded boundary: EAWS keeps old versions with an end date
             lon, lat = centroid(f["geometry"])
             zones.append({"zone_id": p["id"], "country": "IT", "name": p["id"],
                           "lon": round(lon, 5), "lat": round(lat, 5)})
@@ -72,6 +78,7 @@ def load_zones() -> list[dict]:
 
 
 def fetch(s, zone: dict, year: int) -> dict:
+    """Daily weather of one zone for one winter. Retries forever on network errors, 429 and 5xx."""
     params = {
         "latitude": zone["lat"], "longitude": zone["lon"], "elevation": REF_ELEVATION,
         "start_date": f"{year}-10-01", "end_date": f"{year + 1}-05-31",
@@ -81,7 +88,7 @@ def fetch(s, zone: dict, year: int) -> dict:
     while True:
         try:
             r = s.get(API, params=params, timeout=90)
-        except Exception as e:  # network hiccup
+        except Exception as e:
             print(f"  network error ({e.__class__.__name__}), retry in {wait}s", flush=True)
             time.sleep(wait)
             continue
@@ -96,7 +103,7 @@ def fetch(s, zone: dict, year: int) -> dict:
         r.raise_for_status()
 
 
-def main() -> None:
+def main(it_first: int = IT_FIRST_SEASON) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     PROCESSED.mkdir(parents=True, exist_ok=True)
     zones = load_zones()
@@ -106,7 +113,7 @@ def main() -> None:
         w.writerows(zones)
 
     # Italian zones first: fewer requests, and they are needed by every experiment.
-    jobs = [(z, y) for z in zones if z["country"] == "IT" for y in range(IT_FIRST_SEASON, LAST_SEASON + 1)]
+    jobs = [(z, y) for z in zones if z["country"] == "IT" for y in range(it_first, LAST_SEASON + 1)]
     jobs += [(z, y) for z in zones if z["country"] == "FR" for y in range(FR_FIRST_SEASON, LAST_SEASON + 1)]
     jobs = [(z, y) for z, y in jobs if not (OUT / f"{z['zone_id']}_{y}.json").exists()]
     print(f"{len(zones)} zones, {len(jobs)} requests to do", flush=True)
@@ -122,4 +129,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(*map(int, sys.argv[1:2])))

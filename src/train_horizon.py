@@ -14,9 +14,10 @@ Weather scenarios for the days after D:
   no forecast       the model only sees the weather up to D (trained the same way)
   real forecast     the forecast Open-Meteo issued on D (download_forecasts.py), fed to a model
                     trained on observed weather: what would have happened in real use. Forecast
-                    and archive weather differ systematically (forecasts about 2.5 C warmer at
-                    2000 m), so the forecasts are corrected per zone and lead time with offsets
-                    and ratios measured on winter 2024/25. The uncorrected version is also kept.
+                    and archive weather differ systematically (forecasts about 2 C warmer at
+                    2000 m, weaker gusts), so the forecasts are corrected per zone and lead time
+                    with offsets and ratios measured on winter 2024/25 and applied to 2025/26.
+                    The uncorrected version is also evaluated.
   perfect forecast  the observed weather up to the target day: upper bound
 Baselines: the last published level (persistence) and the last level moved by the announced tendency.
 
@@ -36,17 +37,19 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import accuracy_score, f1_score
 
-from build_dataset import N_NEIGHBOURS, weather_features
+from build_dataset import neighbour_mean, weather_features
 from common import PROCESSED, RAW, RESULTS, season_of
 
 TEST_SEASON = "2025/26"
 TEST_YEAR = 2025
 HORIZONS = (1, 2, 3)
 DAY = pd.Timedelta(days=1)
+# Inputs known when the bulletin for X is out (see known_levels).
 KNOWN = ["lvl_0", "lvl_1", "lvl_2", "lvl_mean", "lvl_trend", "tend_0", "neigh_0", "neigh_diff"]
+# Daily weather columns as downloaded, before weather_features.
 RAW_WEATHER = ["t_max", "t_min", "t_mean", "precip", "rain", "snowfall_model", "wind_max", "gust_max",
                "wind_dir", "radiation"]
-# same weather inputs as the first experiment
+# Same weather inputs as the first experiment (train_danger.py).
 WEATHER = ["t_max", "t_min", "t_mean", "precip", "rain", "snowfall_model", "wind_max", "gust_max", "radiation",
            "snow", "rain_alt", "pdd", "freeze_thaw", "wind_dir_sin", "wind_dir_cos", "snow_3d", "rain_3d",
            "t_mean_3d", "pdd_3d", "snow_7d", "rain_7d", "t_mean_7d", "pdd_7d", "wind_max_3d", "gust_max_3d",
@@ -55,6 +58,7 @@ WEATHER = ["t_max", "t_min", "t_mean", "precip", "rain", "snowfall_model", "wind
 
 
 def make_model() -> HistGradientBoostingClassifier:
+    """Same fixed, untuned settings as train_danger.make_model."""
     return HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=31,
                                           l2_regularization=1.0, random_state=0)
 
@@ -72,16 +76,8 @@ def known_levels(b: pd.DataFrame) -> pd.DataFrame:
     out["lvl_trend"] = out.lvl_0 - out.lvl_2
     out["tend_0"] = b["tendency"].to_numpy()
 
-    zones = pd.read_csv(PROCESSED / "zones.csv").set_index("zone_id")
     wide = b.pivot(index="date", columns="zone_id", values="danger")
-    neigh = {}
-    for z, row in zones.iterrows():
-        same = zones[(zones.country == row.country) & (zones.index != z)]
-        dist = (same.lat - row.lat) ** 2 + ((same.lon - row.lon) * np.cos(np.deg2rad(row.lat))) ** 2
-        near = [n for n in dist.nsmallest(N_NEIGHBOURS).index if n in wide.columns]
-        if z in wide.columns and near:
-            neigh[z] = wide[near].mean(axis=1)
-    neigh = pd.concat(neigh, names=["zone_id"]).rename("neigh_0").reset_index().rename(columns={"date": "X"})
+    neigh = neighbour_mean(wide).rename("neigh_0").reset_index().rename(columns={"date": "X"})
     out = out.merge(neigh, on=["zone_id", "X"], how="left")
     out["neigh_diff"] = out.neigh_0 - out.lvl_0
     return out
@@ -89,13 +85,18 @@ def known_levels(b: pd.DataFrame) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- archived weather forecasts
 
+# Temperatures are corrected with an additive offset, amounts (non-negative) with a ratio.
 TEMPERATURES = ["t_max", "t_min", "t_mean"]
 AMOUNTS = ["precip", "rain", "snowfall_model", "wind_max", "gust_max", "radiation"]
 
 
 def hourly_to_daily(h: pd.DataFrame) -> pd.DataFrame:
     """Hourly Open-Meteo forecast (columns named as in the API, plus `time`) -> daily values named and
-    aggregated like the archive's daily variables. Only complete days (24 hours) are kept."""
+    aggregated like the archive's daily variables. Only complete days (24 hours) are kept.
+
+    The dominant wind direction is the direction of the mean wind vector: a plain mean of angles
+    would turn 350 and 10 degrees into 180.
+    """
     h = h.copy()
     h["date"] = pd.to_datetime(h.time.str[:10])
     rad = np.deg2rad(h.wind_direction_10m)
@@ -114,7 +115,9 @@ def hourly_to_daily(h: pd.DataFrame) -> pd.DataFrame:
 
 def load_forecasts() -> pd.DataFrame:
     """Daily weather forecast issued `lead` days before, aggregated like the archive's daily values.
-    One row per zone, day and lead; `year` is the first year of the winter."""
+
+    One row per zone, day and lead; `year` is the first year of the winter.
+    """
     out = []
     for path in sorted((RAW / "forecast").glob("*_lead*.json")):
         rest, lead = path.stem.rsplit("_lead", 1)
@@ -127,8 +130,12 @@ def load_forecasts() -> pd.DataFrame:
 
 
 def bias_correction(obs: pd.DataFrame, fc: pd.DataFrame) -> pd.DataFrame:
-    """Systematic difference between forecast and archive weather, per zone and lead time:
-    an offset for temperatures, a ratio of the means for amounts (clipped to 0.5-2)."""
+    """Systematic difference between forecast and archive weather, per zone and lead time.
+
+    Temperatures get an offset (difference of the means), amounts a ratio of the means, clipped to
+    0.5-2 so that a zone with almost no forecast precipitation cannot get an extreme factor.
+    Measured on a winter that is not the test winter, so the test winter stays unseen.
+    """
     m = fc.merge(obs, on=["zone_id", "date"], suffixes=("_fc", "_obs"))
     g = m.groupby(["zone_id", "lead"])
     corr = pd.DataFrame({f"{v}_offset": g[f"{v}_obs"].mean() - g[f"{v}_fc"].mean() for v in TEMPERATURES})
@@ -138,6 +145,7 @@ def bias_correction(obs: pd.DataFrame, fc: pd.DataFrame) -> pd.DataFrame:
 
 
 def apply_correction(fc: pd.DataFrame, corr: pd.DataFrame) -> pd.DataFrame:
+    """Apply bias_correction's offsets and ratios; zones or leads without a correction are unchanged."""
     f = fc.merge(corr, on=["zone_id", "lead"], how="left")
     for v in TEMPERATURES:
         f[v] = f[v] + f[f"{v}_offset"].fillna(0)
@@ -151,11 +159,15 @@ def forecast_features(obs: pd.DataFrame, feat_obs: pd.DataFrame, fc: pd.DataFram
     """Weather features of days D+1 .. D+4 as they would have been computed on each day D:
     observed weather up to D, then the forecast issued on D (lead 1 for D+1, ..., lead 4 for D+4).
 
-    Rolling windows reach back at most 30 days, so only the last 35 observed days are kept;
-    the two season-long features are then completed from the observed ones of day D."""
+    Each (zone, D) pair is a separate series, labelled "zone@D" so that weather_features computes its
+    rolling windows without mixing different issue days. Rolling windows reach back at most 30 days,
+    so only the last 35 observed days are kept; the two season-long features (snow_season,
+    days_since_snow) are then continued from their observed values on day D.
+    """
     leads = sorted(fc.lead.unique())
     fc = fc.assign(D=fc.date - fc.lead * DAY)
     fc = fc[fc.D.isin(days)]
+    # keep only issue days for which every lead is available
     full = fc.groupby(["zone_id", "D"]).lead.transform("nunique") == len(leads)
     fc = fc[full]
     issued = fc[["zone_id", "D"]].drop_duplicates()
@@ -196,6 +208,7 @@ def forecast_check(obs: pd.DataFrame, fc: pd.DataFrame, label: str) -> pd.DataFr
 # ---------------------------------------------------------------- evaluation
 
 def evaluate(y: np.ndarray, pred: np.ndarray, last: np.ndarray) -> dict:
+    """Metrics of predicted levels against the true ones; `last` is the last published level."""
     changed, up = y != last, y > last
     called_up = pred > last
     return {
@@ -214,7 +227,10 @@ def evaluate(y: np.ndarray, pred: np.ndarray, last: np.ndarray) -> dict:
 
 def bootstrap_gain(preds: pd.DataFrame, n_boot: int = 2000) -> pd.DataFrame:
     """Gain of the realistic model over the last published level, with 95% intervals.
-    Whole days are resampled, because zones on the same day are strongly correlated."""
+
+    Whole days are resampled, because zones on the same day are strongly correlated: resampling
+    zone-days would give intervals that are far too narrow.
+    """
     rng = np.random.default_rng(0)
     rows = []
     for h, g in preds[preds.method == "real forecast"].groupby("horizon"):
@@ -253,7 +269,8 @@ def main() -> None:
         check.to_csv(RESULTS / "horizon_forecast_check.csv", index=False)
         with pd.option_context("display.width", 200, "display.float_format", "{:.2f}".format):
             print(check.to_string(index=False))
-        # a target day t at horizon h is predicted on D = t - h - 1
+        # A target day t at horizon h is predicted on D = t - h - 1: build the forecast features of
+        # every such D.
         it_test_days = target[(target.season == TEST_SEASON) & target.zone_id.str.startswith("IT")]
         targets = pd.DatetimeIndex(sorted(it_test_days.date.unique()))
         days = targets - 2 * DAY
@@ -265,6 +282,12 @@ def main() -> None:
     else:
         print("no archived forecasts found: run download_forecasts.py for the 'real forecast' scenario")
 
+    def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+        train = df[df.season < TEST_SEASON]
+        test = df[(df.season == TEST_SEASON) & (df.country == "IT") & df.lvl_0.notna()]
+        return train, test
+
+    cols = KNOWN + WEATHER
     rows, preds = [], []
     for h in HORIZONS:
         t = target.copy()
@@ -274,18 +297,13 @@ def main() -> None:
         # perfect forecast: weather features of the target day; no forecast: of day D
         perfect = t.merge(feat_obs, on=["zone_id", "date"], how="inner")
         none = t.merge(feat_obs.rename(columns={"date": "D"}), on=["zone_id", "D"], how="inner")
-
-        def split(df):
-            train = df[(df.season < TEST_SEASON)]
-            test = df[(df.season == TEST_SEASON) & (df.country == "IT") & df.lvl_0.notna()]
-            return train, test
-
-        cols = KNOWN + WEATHER
         tr_p, te_p = split(perfect)
         tr_n, te_n = split(none)
         m_p = make_model().fit(tr_p[cols], tr_p.danger)
         m_n = make_model().fit(tr_n[cols], tr_n.danger)
 
+        # The real-forecast scenarios reuse the perfect-forecast model: in real use the model is
+        # trained on observed weather and then fed forecasts.
         scen = {"perfect forecast": te_p.assign(pred=m_p.predict(te_p[cols])),
                 "no forecast": te_n.assign(pred=m_n.predict(te_n[cols]))}
         if has_fc:
@@ -294,15 +312,15 @@ def main() -> None:
                 te_f = base_t.merge(ff, on=["zone_id", "D", "date"], how="inner")
                 scen[name] = te_f.assign(pred=m_p.predict(te_f[cols]))
 
-        # compare everything on the same zone-days
-        common = None
+        # Compare every method on the same zone-days: the scenarios do not cover exactly the same days.
+        shared = None
         for s in scen.values():
             k = set(zip(s.zone_id, s.date))
-            common = k if common is None else common & k
+            shared = k if shared is None else shared & k
         base = None
         for name, s in scen.items():
-            s = s[[k in common for k in zip(s.zone_id, s.date)]].sort_values(["zone_id", "date"])
-            base = s
+            s = s[[k in shared for k in zip(s.zone_id, s.date)]].sort_values(["zone_id", "date"])
+            base = s  # all scenarios now hold the same rows: any one serves for the baselines
             y, last = s.danger.to_numpy(), s.lvl_0.to_numpy()
             rows.append({"horizon": h, "method": f"model, {name}", **evaluate(y, s.pred.to_numpy(), last)})
             preds.append(s[["zone_id", "date", "danger", "lvl_0", "pred"]].assign(horizon=h, method=name))

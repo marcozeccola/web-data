@@ -10,8 +10,10 @@ Endpoints (newest first, 30 items per page):
   /wp-json/gulliver/mobile/commentglobal?activity=sci-alpinismo&page=N   trip reports
   /wp-json/gulliver/mobile/routeglobal?activity=sci-alpinismo&page=N     routes, with coordinates
 
-Reports are fetched back to START (the first Italian winter with open bulletins); routes are
-fetched completely, since an old route can have recent reports.
+Reports are fetched back to START (the first Italian winter with open bulletins), or to the date
+given as argument (e.g. `python download_gulliver.py 2010-10-01`: older winters are only used by the
+snow model, which needs no bulletins); routes are fetched completely, since an old route can have
+recent reports.
 
 Output: data/raw/gulliver/reports/page_NNNN.json, data/raw/gulliver/routes/page_NNNN.json
 New reports push older ones to later pages while the script runs, so pages can overlap: reports
@@ -33,6 +35,7 @@ OUT = RAW / "gulliver"
 
 
 def fetch(s, endpoint: str, page: int) -> dict:
+    """One page of an endpoint, as a dict keyed by item ID. Waits and retries on 429, 5xx, network errors."""
     url = f"{BASE}{endpoint}"
     wait = 60
     while True:
@@ -43,7 +46,8 @@ def fetch(s, endpoint: str, page: int) -> dict:
         else:
             if r.status_code == 200:
                 data = r.json()
-                return data if isinstance(data, dict) else {}  # an empty page comes back as []
+                # PHP serialises an empty page as [] instead of {}
+                return data if isinstance(data, dict) else {}
             if r.status_code not in (429, 500, 502, 503, 504):
                 r.raise_for_status()
             print(f"  HTTP {r.status_code}, waiting {wait}s", flush=True)
@@ -55,7 +59,7 @@ def crawl(s, endpoint: str, folder: str, stop) -> None:
     """Walk pages 1, 2, ... until `stop(items)` is true. Pages on disk are read, not requested."""
     out = OUT / folder
     out.mkdir(parents=True, exist_ok=True)
-    page, requests = 1, 0
+    page, n_requests = 1, 0
     while True:
         path = out / f"page_{page:04d}.json"
         if path.exists():
@@ -63,26 +67,26 @@ def crawl(s, endpoint: str, folder: str, stop) -> None:
         else:
             items = fetch(s, endpoint, page)
             path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
-            requests += 1
-            if requests % 20 == 0:
+            n_requests += 1
+            if n_requests % 20 == 0:
                 last = list(items.values())[-1] if items else {}
                 print(f"  {folder}: page {page} {last.get('comment_date', '')[:10]}", flush=True)
             time.sleep(PAUSE)
         if stop(list(items.values())):
-            print(f"{folder}: stopped at page {page} ({requests} new requests)", flush=True)
+            print(f"{folder}: stopped at page {page} ({n_requests} new requests)", flush=True)
             return
         page += 1
 
 
-def main() -> None:
+def main(start: str = START) -> None:
     s = session()
-    # reports: stop at the first page that ends before START (or at an empty page)
+    # Reports are listed newest first: stop at the first page that reaches back before `start`.
     crawl(s, "commentglobal", "reports",
-          lambda items: not items or min(i["comment_date"] for i in items)[:10] < START)
-    # routes: all of them, until an empty page
+          lambda items: not items or min(i["comment_date"] for i in items)[:10] < start)
+    # Routes: all of them, since an old route can have recent reports.
     crawl(s, "routeglobal", "routes", lambda items: not items)
     print("done")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(*sys.argv[1:2]))

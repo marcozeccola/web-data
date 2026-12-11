@@ -19,12 +19,16 @@ import pandas as pd
 
 from train_snow import ASPECT_DEG
 
-TREELINE = 2000  # metres, used when a bulletin gives the elevation as "treeline"
+# CAAML allows "treeline" as an elevation bound; AINEVA uses it, so it needs a number to compare
+# with route elevations. 2000 m is a typical treeline in the western Alps.
+TREELINE = 2000
 LEVELS = {"low": 1, "moderate": 2, "considerable": 3, "high": 4, "very_high": 5}
 ASPECTS_EN = {"Nord": "N", "Nord-Est": "NE", "Est": "E", "Sud-Est": "SE", "Sud": "S", "Sud-Ovest": "SW",
               "Ovest": "W", "Nord-Ovest": "NW"}
 
-# observation blending
+# Observation blending: each recent report is weighted by recency, distance, aspect and elevation
+# similarity, and by how little the weather has changed since (fresh snow, rain or warmth reset the
+# surface, so an old report says little after them).
 OBS_WINDOW = 10        # days of reports considered
 OBS_TAU_DAYS = 4.0     # recency: weight exp(-age / tau)
 OBS_TAU_KM = 6.0       # distance between starting points: exp(-d / tau), nothing beyond OBS_MAX_KM
@@ -32,9 +36,11 @@ OBS_MAX_KM = 30.0
 OBS_TAU_ELEV = 600.0   # difference of top elevation: exp(-|dz| / tau)
 SNOW_SCALE, RAIN_SCALE, PDD_SCALE = 15.0, 4.0, 10.0  # weather since the report: exp(-(S/15 + R/4 + PDD/10))
 PRIOR_WEIGHT = 1.0     # the model counts as this many fully relevant observations
+# A pair is "fully relevant" (weight 1) for a report on the same route, today, with no weather since.
 
 
 def haversine_km(lat1, lon1, lat2, lon2) -> np.ndarray:
+    """Great-circle distance in km; arguments broadcast like NumPy arrays."""
     lat1, lon1, lat2, lon2 = map(np.deg2rad, (lat1, lon1, lat2, lon2))
     a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
     return 6371.0 * 2 * np.arcsin(np.sqrt(a))
@@ -86,7 +92,7 @@ def observation_estimate(targets: pd.DataFrame, day: pd.Timestamp, until: pd.Tim
     w_asp = np.where(same, 1.0, 0.1 + 0.9 * aspect_similarity(p.exposure, p.exposure_r))
     w_elev = np.where(same, 1.0, np.exp(-np.abs(p.alt_top - p.alt_top_r) / OBS_TAU_ELEV))
     p["w"] = np.exp(-p.age / OBS_TAU_DAYS) * w_dist * w_asp * w_elev * p.w_wx
-    p = p[p.w > 0.01]
+    p = p[p.w > 0.01]  # negligible contributions would only inflate obs_n
     if p.empty:
         return empty
     p["wv"] = p.w * p.value
@@ -103,32 +109,41 @@ def observation_estimate(targets: pd.DataFrame, day: pd.Timestamp, until: pd.Tim
 
 
 def blend(model: np.ndarray, obs_value: np.ndarray, obs_weight: np.ndarray) -> np.ndarray:
+    """Weighted mean of the model value (weight PRIOR_WEIGHT) and the observation value (obs_weight),
+    clipped to 1-5. With no observations it returns the model value."""
     w = np.nan_to_num(obs_weight)
     return np.clip((PRIOR_WEIGHT * model + w * np.nan_to_num(obs_value)) / (PRIOR_WEIGHT + w), 1, 5)
 
 
 def confidence(obs_weight: np.ndarray) -> np.ndarray:
+    """Label of how much the snow value rests on observations: high, medium or low (model only)."""
     return np.where(obs_weight >= 1.5, "high", np.where(obs_weight >= 0.4, "medium", "low"))
 
 
 # ---------------------------------------------------------------- avalanche bulletin
 
 def _elev(e: dict | None) -> tuple[float | None, float | None]:
-    def v(x):
-        if x is None:
+    """Lower and upper bound in metres of a CAAML elevation object; None for an open bound."""
+    def metres(bound) -> float | None:
+        if bound is None:
             return None
-        return float(TREELINE) if str(x).lower() == "treeline" else float(x)
+        return float(TREELINE) if str(bound).lower() == "treeline" else float(bound)
     e = e or {}
-    return v(e.get("lowerBound")), v(e.get("upperBound"))
+    return metres(e.get("lowerBound")), metres(e.get("upperBound"))
 
 
+# CAAML validTimePeriod: a bulletin can rate the morning and the afternoon separately (typically
+# for wet snow in spring).
 PERIOD = {"all_day": "all", "earlier": "am", "later": "pm"}
 
 
 def parse_bulletin(path: Path, prefixes: tuple[str, ...]) -> dict:
     """CAAML v6 file -> {zone_id: {bands, problems, published, tendency, bulletin_id}}.
-    bands: [lower m or None, upper m or None, level, "all"/"am"/"pm"]; problems: {type, aspects, lo, hi}.
-    A zone in several bulletins of the same day gets the union of their bands and problems."""
+
+    bands: [lower m or None, upper m or None, level, "all"/"am"/"pm"];
+    problems: {type, aspects, lo, hi, period}.
+    A zone in several bulletins of the same day gets the union of their bands and problems.
+    """
     out: dict = {}
     for b in json.loads(path.read_text(encoding="utf-8")).get("bulletins", []):
         bands = []
@@ -166,16 +181,22 @@ def _touches(lo: float | None, hi: float | None, a0: np.ndarray, a1: np.ndarray)
 
 
 def route_danger(routes: pd.DataFrame, zone_info: dict) -> pd.DataFrame:
-    """routes: route_id, zone_id, alt_start, alt_top, exposure. zone_info: zone -> {bands, problems}.
-    Returns per route: level (max over the bands the route touches), core (aspect and elevation inside a
-    problem), problem types touching the route's elevation, and the types whose core zone it is in."""
+    """Danger seen by each route, from the bulletin of its zone.
+
+    routes: route_id, zone_id, alt_start, alt_top, exposure. zone_info: zone -> {bands, problems}.
+    Returns per route: level (max over the bands its elevation span touches), core (aspect and
+    elevation inside a problem), the problem types touching its elevation span, and the subset whose
+    aspects match too. A route with several aspects (Varie/Tutte) is treated as matching any aspect,
+    the cautious choice.
+    """
     out = []
     for z, g in routes.groupby("zone_id", sort=False):
         info = zone_info.get(z)
         a0, a1 = g.alt_start.to_numpy(float), g.alt_top.to_numpy(float)
         if not info:
             out.append(pd.DataFrame({"route_id": g.route_id, "level": np.nan, "core": False,
-                                     "problems": [[] for _ in range(len(g))], "core_problems": [[] for _ in range(len(g))]}))
+                                     "problems": [[] for _ in range(len(g))],
+                                     "core_problems": [[] for _ in range(len(g))]}))
             continue
         level = np.zeros(len(g))
         for lo, hi, lvl, _ in info["bands"]:
@@ -186,6 +207,7 @@ def route_danger(routes: pd.DataFrame, zone_info: dict) -> pd.DataFrame:
         core = [[] for _ in range(len(g))]
         for p in info["problems"]:
             elev_ok = _touches(p["lo"], p["hi"], a0, a1)
+            # a problem without aspects applies to all of them
             asp_ok = no_single | asp.isin(p["aspects"]).to_numpy() if p["aspects"] else np.ones(len(g), bool)
             for i in np.flatnonzero(elev_ok):
                 if p["type"] not in probs[i]:
@@ -201,7 +223,11 @@ def route_danger(routes: pd.DataFrame, zone_info: dict) -> pd.DataFrame:
 
 def weather_score(cloud: np.ndarray, gust: np.ndarray, precip: np.ndarray, temp: np.ndarray) -> np.ndarray:
     """0-1 from daytime (08-16) values at 2000 m: mean cloud cover %, max gust km/h, precipitation mm,
-    mean temperature C. Weights: sun 0.35, wind 0.25, dry 0.30, temperature 0.10."""
+    mean temperature C. Weights: sun 0.35, wind 0.25, dry 0.30, temperature 0.10.
+
+    Each part is 1 when the condition is harmless and falls linearly: gusts from 20 to 80 km/h,
+    precipitation from 0 to 8 mm, temperature outside -10..+5 C down to 0 at -25 and +15 C.
+    """
     sun = 1 - np.clip(cloud, 0, 100) / 100
     wind = np.clip(1 - (gust - 20) / 60, 0, 1)
     dry = np.clip(1 - precip / 8, 0, 1)
@@ -212,7 +238,8 @@ def weather_score(cloud: np.ndarray, gust: np.ndarray, precip: np.ndarray, temp:
 
 # ---------------------------------------------------------------- snow cover
 
-def snow_cover_score(snow_line: np.ndarray, alt_start: np.ndarray, alt_top: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def snow_cover_score(snow_line: np.ndarray, alt_start: np.ndarray,
+                     alt_top: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Portage (metres to walk up before skinning) and a 0-1 score: 1 with no portage, 0 from 600 m,
     0 also when the snow line is within 200 m of the top."""
     portage = np.clip(snow_line - alt_start, 0, None)
@@ -223,16 +250,19 @@ def snow_cover_score(snow_line: np.ndarray, alt_start: np.ndarray, alt_top: np.n
 
 # ---------------------------------------------------------------- crowd
 
-CLUSTER_KM = 0.3
+CLUSTER_KM = 0.3  # routes starting within 300 m share a car park
+# Weekend share of a cluster, shrunk towards the overall share (57% of reports are on Sat/Sun) with
+# the weight of 5 reports, so that a cluster with two reports does not get 0% or 100%.
 WEEKEND_PRIOR, WEEKEND_PRIOR_N = 0.57, 5.0
 
 
 def start_clusters(routes: pd.DataFrame) -> np.ndarray:
-    """Group routes whose starting points are within CLUSTER_KM of each other (single linkage)."""
+    """Cluster label per route: routes whose starting points are within CLUSTER_KM of each other,
+    directly or through a chain of routes, share a label (single linkage, via union-find)."""
     lat, lon = routes.lat.to_numpy(), routes.lon.to_numpy()
     parent = np.arange(len(routes))
 
-    def find(i):
+    def find(i: int) -> int:
         while parent[i] != i:
             parent[i] = parent[parent[i]]
             i = parent[i]
@@ -264,7 +294,7 @@ def crowd_stats(routes: pd.DataFrame, reports: pd.DataFrame, today: pd.Timestamp
     s["cluster_size"] = g.route_id.transform("size")
     n_c, we_c = g.n.transform("sum"), g.n_we.transform("sum")
     s["weekend_share"] = (we_c + WEEKEND_PRIOR * WEEKEND_PRIOR_N) / (n_c + WEEKEND_PRIOR_N)
-    s["base"] = 0.6 * s.rps + 0.4 * s.cluster_rps
+    s["base"] = 0.6 * s.rps + 0.4 * s.cluster_rps  # reports per season, route and car park
     return s
 
 

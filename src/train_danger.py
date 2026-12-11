@@ -12,8 +12,9 @@ Experiments
 Each is run with two feature sets (weather only, weather + previous danger levels) and compared
 with the persistence baseline (same level as the day before).
 
-Train and test are split by winter, never at random. Hyper-parameters are fixed in advance,
-so no validation set is used.
+Train and test are split by winter, never at random: consecutive days are nearly identical, so a
+random split would put near-copies of the test days in the training set. Hyper-parameters are fixed
+in advance, so no validation set is used.
 
 Outputs in results/: danger_metrics.csv, danger_predictions.parquet, danger_confusion.png,
 danger_importance.csv
@@ -44,15 +45,21 @@ NOT_FEATURES = {"zone_id", "date", "country", "season", "danger", "danger_low_el
 
 
 def make_model() -> HistGradientBoostingClassifier:
+    """Fixed, untuned settings; train_horizon.make_model uses the same ones."""
     return HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=31,
                                           l2_regularization=1.0, random_state=0)
 
 
 def evaluate(y: pd.Series, pred: np.ndarray, lag1: pd.Series) -> dict:
+    """Overall metrics, plus accuracy split by whether the level differs from the day before.
+
+    Macro-F1 is averaged over the levels present in the test set, so that the rare levels 4 and 5
+    weigh as much as the common ones.
+    """
     y, pred = y.to_numpy(), np.asarray(pred)
     known = lag1.notna().to_numpy()
     changed = known & (y != lag1.to_numpy())
-    out = {
+    return {
         "n": len(y),
         "accuracy": accuracy_score(y, pred),
         "macro_f1": f1_score(y, pred, labels=sorted(set(y)), average="macro", zero_division=0),
@@ -63,7 +70,6 @@ def evaluate(y: pd.Series, pred: np.ndarray, lag1: pd.Series) -> dict:
         "acc_change_days": accuracy_score(y[changed], pred[changed]) if changed.any() else np.nan,
         "acc_stable_days": accuracy_score(y[known & ~changed], pred[known & ~changed]),
     }
-    return out
 
 
 def main() -> None:
@@ -72,10 +78,10 @@ def main() -> None:
     weather = [c for c in df.columns if c not in NOT_FEATURES and c not in LAG_FEATURES]
     feature_sets = {"weather": weather, "weather+lags": weather + LAG_FEATURES}
 
+    # Seasons after the test winter, if already downloaded, are in neither set.
     fr, it = df[df.country == "FR"], df[df.country == "IT"]
     fr_train, fr_test = fr[fr.season < TEST_SEASON], fr[fr.season == TEST_SEASON]
     it_train, it_test = it[it.season < TEST_SEASON], it[it.season == TEST_SEASON]
-    # only days inside the test winter; the first days of the following autumn are left out
     experiments = [
         ("Italy", "France only", fr_train, it_test),
         ("Italy", "Italy only", it_train, it_test),
@@ -88,6 +94,7 @@ def main() -> None:
     rows, preds, models = [], [], {}
     for test_name, test in [("Italy", it_test), ("France", fr_test)]:
         has_lag = test.danger_lag1.notna()
+        # persistence falls back on the most frequent level when there was no bulletin the day before
         pers = test.danger_lag1.fillna(test.danger.mode()[0]).astype(int)
         rows.append({"test_set": test_name, "train_set": "-", "features": "persistence",
                      **evaluate(test.danger, pers, test.danger_lag1)})

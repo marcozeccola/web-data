@@ -29,10 +29,12 @@ TAG = re.compile(r"<[^>]+>")
 
 
 def text(s: str | None) -> str:
+    """Plain text from an HTML fragment."""
     return html.unescape(TAG.sub(" ", s or "")).replace("\xa0", " ").strip()
 
 
 def number(s) -> float:
+    """Float from a user-typed field, accepting a decimal comma; NaN when it is not a number."""
     try:
         return float(str(s).replace(",", ".").strip())
     except ValueError:
@@ -40,17 +42,22 @@ def number(s) -> float:
 
 
 def pages(folder: str):
+    """Every item of every downloaded page of `folder`, in page order (duplicates possible)."""
     for path in sorted((SRC / folder).glob("page_*.json")):
         yield from json.loads(path.read_text(encoding="utf-8")).values()
 
 
 def parse_routes() -> pd.DataFrame:
+    """One row per route. Fields are user-entered and often missing, hence the defensive access."""
     rows = []
     for r in pages("routes"):
         meta = r.get("meta") or {}
         data = meta.get("data") or {}
         coords = ((meta.get("geo") or {}).get("coords") or {}).get("value") or {}
-        get = lambda k: (data.get(k) or {}).get("value")
+
+        def get(key: str):
+            return (data.get(key) or {}).get("value")
+
         rows.append({
             "route_id": int(r["ID"]), "title": text(r.get("title")), "url": r.get("permalink"),
             "lat": number(coords.get("lat")), "lon": number(coords.get("lng")),
@@ -63,11 +70,18 @@ def parse_routes() -> pd.DataFrame:
 
 
 def parse_reports(items=None) -> pd.DataFrame:
-    """Reports from the downloaded pages, or from `items` (raw report dicts) when given."""
+    """Reports from the downloaded pages, or from `items` (raw report dicts) when given.
+
+    Pages overlap when new reports arrive during a crawl, so reports are de-duplicated by ID.
+    The author's user ID is replaced by a short hash: enough to count people, not to identify them.
+    """
     rows = []
     for c in pages("reports") if items is None else items:
         meta = c.get("meta") or {}
-        get = lambda k: ((meta.get(k) or {}).get("value") or "").strip() or None
+
+        def get(key: str) -> str | None:
+            return ((meta.get(key) or {}).get("value") or "").strip() or None
+
         body = text(c.get("content"))
         rows.append({
             "report_id": int(c["ID"]), "route_id": int(c["comment_post_ID"]),
@@ -85,6 +99,7 @@ def parse_reports(items=None) -> pd.DataFrame:
 
 
 def zone_shapes() -> tuple[list, list[str]]:
+    """Polygons and IDs of the bulletin zones listed in zones.csv."""
     zones = pd.read_csv(PROCESSED / "zones.csv")
     keep = set(zones.zone_id)
     geoms, ids = [], []
@@ -102,6 +117,7 @@ def zone_shapes() -> tuple[list, list[str]]:
 
 
 def assign_zones(routes: pd.DataFrame) -> pd.Series:
+    """Zone containing each route's starting point, or None (outside our zones or no coordinates)."""
     geoms, ids = zone_shapes()
     tree = STRtree(geoms)
     out = []
@@ -110,6 +126,7 @@ def assign_zones(routes: pd.DataFrame) -> pd.Series:
             out.append(None)
             continue
         p = Point(lon, lat)
+        # the tree only compares bounding boxes: confirm with the exact polygon
         hits = [ids[i] for i in tree.query(p) if geoms[i].contains(p)]
         out.append(hits[0] if hits else None)
     return pd.Series(out, index=routes.index)

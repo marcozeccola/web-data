@@ -21,18 +21,20 @@ import sys
 import time
 
 from common import PROCESSED, RAW, session
+from download_weather import REF_ELEVATION
 
 API = "https://previous-runs-api.open-meteo.com/v1/forecast"
-REF_ELEVATION = 2000
 SEASONS = {2024: ("2024-10-20", "2025-05-31"), 2025: ("2025-10-20", "2026-05-31")}
 LEADS = (1, 2, 3, 4)
+# Hourly counterparts of download_weather.DAILY (the API has no daily values for previous runs).
 HOURLY = ["temperature_2m", "precipitation", "rain", "snowfall", "wind_speed_10m",
           "wind_gusts_10m", "wind_direction_10m", "shortwave_radiation"]
-PAUSE = 5.0
+PAUSE = 5.0  # seconds between requests
 OUT = RAW / "forecast"
 
 
 def fetch(s, zone: dict, year: int, lead: int) -> dict:
+    """Hourly forecast issued `lead` days ahead, for one zone and winter. Retries on 429, 5xx, network errors."""
     params = {
         "latitude": zone["lat"], "longitude": zone["lon"], "elevation": REF_ELEVATION,
         "start_date": SEASONS[year][0], "end_date": SEASONS[year][1], "timezone": "Europe/Rome",
@@ -62,7 +64,9 @@ def main() -> None:
         zones = [z for z in csv.DictReader(fh) if z["country"] == "IT"]
     jobs = [(z, y, n) for y in sorted(SEASONS, reverse=True) for z in zones for n in LEADS
             if not (OUT / f"{z['zone_id']}_{y}_lead{n}.json").exists()]
-    if len(sys.argv) == 3:  # optional "<part> <parts>" to run several copies in parallel
+    # Optional "<part> <parts>" arguments split the work between copies run in parallel; each copy
+    # takes every parts-th job, so they never request the same file.
+    if len(sys.argv) == 3:
         part, parts = map(int, sys.argv[1:])
         jobs = jobs[part::parts]
     print(f"{len(zones)} zones, {len(jobs)} requests to do", flush=True)

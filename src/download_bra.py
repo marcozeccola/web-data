@@ -4,6 +4,7 @@ Source: https://files.data.gouv.fr/meteofrance/data/BULLETIN/BRA/  (Licence Ouve
 Layout: <year>/<month>/<day>/xml/<Massif name>_<timestamp>.xml
 
 Files are saved under data/raw/bra/<year>/<month>/<day>/, without the embedded chart images.
+The archive also holds the Pyrenees and Corsica: only the 23 Alpine massifs are downloaded.
 The script can be re-run: existing files are skipped.
 """
 from __future__ import annotations
@@ -25,17 +26,22 @@ MASSIFS_URL = (
 )
 OUT = RAW / "bra"
 HREF = re.compile(r'href="([^"?]+)"')
-# older bulletins embed their charts as base64 images (about 200 KB per file): dropped on save
+# Older bulletins embed their charts as base64 images (about 200 KB per file); they carry no data we
+# use, so they are stripped before saving.
 IMAGES = re.compile(rb"<Content>[^<]*</Content>")
 
 
 def norm(name: str) -> str:
-    """'Haut-Var Haut-Verdon' -> 'HAUTVARHAUTVERDON' (file names changed style over the years)."""
+    """Massif name as a comparable key: 'Haut-Var Haut-Verdon' -> 'HAUTVARHAUTVERDON'.
+
+    The archive's file names changed style over the years (accents, hyphens, upper case).
+    """
     s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     return re.sub(r"[^A-Z]", "", s.upper())
 
 
 def listing(s, url: str) -> list[str]:
+    """Links in a directory index page, without the parent link; empty if the folder does not exist."""
     r = get(s, url)
     if r.status_code == 404:
         return []
@@ -50,8 +56,8 @@ def main() -> None:
     if not massif_file.exists():
         massif_file.write_bytes(get(s, MASSIFS_URL).content)
     feats = json.loads(massif_file.read_text(encoding="utf-8"))["features"]
-    alpine = {norm(f["properties"]["title"]) for f in feats if f["properties"]["code"] <= 23}
-    alpine.add("EMBRUNAISPARPAILLON")  # the boundary file spells this massif "Embrunnais"
+    alpine = {norm(f["properties"]["title"]) for f in feats if f["properties"]["code"] <= 23}  # 1-23: Alps
+    alpine.add("EMBRUNAISPARPAILLON")  # the boundary file spells it "Embrunnais", the bulletins "Embrunais"
 
     # 1. list every day folder of the winter months
     days: list[str] = []
@@ -68,15 +74,20 @@ def main() -> None:
             if not f.endswith(".xml"):
                 continue
             name = unquote(f.rsplit("/", 1)[-1]).rsplit("_", 1)[0]
-            (files.append(f) if norm(name) in alpine else skipped.add(name))
+            if norm(name) in alpine:
+                files.append(f)
+            else:
+                skipped.add(name)
         return files, skipped
 
-    todo, skipped_names = [], set()
+    todo: list[str] = []
+    skipped_names: set[str] = set()
     with ThreadPoolExecutor(6) as ex:
         for files, skipped in ex.map(day_files, days):
             todo += files
             skipped_names |= skipped
     print(f"{len(todo)} Alpine bulletin files", flush=True)
+    # written out so that a massif missed by a new spelling can be spotted by eye
     (OUT / "_skipped_massif_names.txt").write_text("\n".join(sorted(skipped_names)), encoding="utf-8")
 
     # 3. download

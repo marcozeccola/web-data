@@ -3,7 +3,8 @@
 Bulletins: https://bollettini.aineva.it/albina_files/<date>/<date>_AINEVA_it_CAAMLv6.json
 Regions:   https://regions.avalanches.org/micro-regions/<region>_micro-regions.geojson.json
 
-Files are saved unchanged under data/raw/aineva/. Existing files are skipped.
+Files are saved unchanged under data/raw/aineva/. Existing files are skipped, so the script can be
+re-run to pick up new days.
 """
 from __future__ import annotations
 
@@ -38,7 +39,8 @@ def main() -> None:
         if dest.exists() and dest.stat().st_size > 0:
             continue
         r = get(s, f"{BASE}/{d}/{d}_AINEVA_it_CAAMLv6.json")
-        # the site answers 200 with an HTML page when a file does not exist
+        # The server answers a missing file with HTTP 200 and an HTML page, so the status code alone
+        # cannot be trusted: only bodies that look like JSON are kept.
         if r.status_code != 200 or not r.text.lstrip().startswith("{"):
             missing += 1
             continue
