@@ -4,19 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dove vado? Scialpinismo in Piemonte e Valle d'Aosta</title>
-<meta name="description" content="Le gite di scialpinismo migliori per oggi, domani e dopodomani in Piemonte e Valle d'Aosta: neve attesa, meteo, innevamento, affollamento. Il pericolo valanghe è un filtro.">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e1217" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 27 12 9l5 8 3-5 10 15z' fill='%231f5fbf'/%3E%3Cpath d='m12 9-3 5.5 3-1.5 2 2z' fill='%23fff'/%3E%3C/svg%3E">
+<meta name="description" content="Le gite di scialpinismo migliori per oggi, domani e dopodomani in Piemonte e Valle d'Aosta: neve attesa, meteo, innevamento. Il pericolo valanghe è un filtro.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 27 12 9l5 8 3-5 10 15z' fill='%232563eb'/%3E%3Cpath d='m12 9-3 5.5 3-1.5 2 2z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <a class="skip" href="#results">Vai ai risultati</a>
 
-<!-- hatch patterns for estimated danger on the map (referenced from CSS) -->
-<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+<!-- Hatch patterns for zones whose danger is a model estimate (used from style.css). -->
+<svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
   <defs>
     <pattern id="h1" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#ccff66"/><rect width="4" height="9" fill="#fff" fill-opacity=".8"/></pattern>
     <pattern id="h2" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#ffff00"/><rect width="4" height="9" fill="#fff" fill-opacity=".8"/></pattern>
@@ -27,196 +26,186 @@
   </defs>
 </svg>
 
-<header class="topbar">
-  <div class="brand">
-    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 27 12 9l5 8 3-5 10 15z" fill="currentColor"/><path d="m12 9-3 5.5 3-1.5 2 2z" fill="var(--surface)"/></svg>
-    <div>
-      <h1>Dove vado?</h1>
-      <p class="tagline">Scialpinismo in Piemonte e Valle d'Aosta</p>
-    </div>
+<header class="header">
+  <div class="header-in">
+    <a class="brand" href="./">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 27 12 9l5 8 3-5 10 15z" fill="currentColor"/><path d="m12 9-3 5.5 3-1.5 2 2z" fill="#fff"/></svg>
+      <span>
+        <span class="brand-name">Dove vado?</span>
+        <span class="brand-tag">Scialpinismo in Piemonte e Valle d'Aosta</span>
+      </span>
+    </a>
+    <button type="button" class="btn btn-ghost" id="open-info" aria-haspopup="dialog">
+      <span class="ic-slot" data-icon="info"></span><span>Come funziona</span>
+    </button>
   </div>
-  <button type="button" class="btn btn-ghost" id="btn-info" aria-haspopup="dialog">
-    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v5M10 6.2v.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-    <span>Come funziona <span class="hide-sm">e limiti</span></span>
-  </button>
 </header>
 
-<p class="safety" role="note">
-  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 1.5 17.5h17z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 8v4.5M10 14.8v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-  <span>Un aiuto alla scelta: <strong>non sostituisce il bollettino valanghe ufficiale né le decisioni sul terreno.</strong>
-  <a href="https://bollettini.aineva.it" target="_blank" rel="noopener">Bollettino AINEVA&nbsp;↗</a></span>
-</p>
+<div class="page">
+  <div id="stale" class="banner" role="alert" hidden></div>
 
-<div id="stale" class="banner banner-warn" role="alert" hidden></div>
+  <nav class="days" id="days" role="tablist" aria-label="Giorno"></nav>
+  <div id="status" class="status" aria-live="polite"></div>
 
-<nav class="days" id="days" role="tablist" aria-label="Giorno"></nav>
-<div id="day-status" class="day-status" aria-live="polite"></div>
-
-<div class="layout" id="layout" data-view="list">
-  <aside class="filters" id="filters" aria-label="Filtri">
-    <div class="filters-head">
-      <h2>Filtri</h2>
-      <button type="button" class="btn btn-icon close-filters" id="close-filters" aria-label="Chiudi filtri">✕</button>
-    </div>
-    <form id="filter-form" autocomplete="off" onsubmit="return false">
-
-      <fieldset class="f-block">
-        <legend>Dislivello</legend>
-        <div class="range-out" aria-hidden="true"><output id="drop-out"></output></div>
-        <div class="dual">
-          <input type="range" id="dmin" name="dmin" min="200" max="2500" step="50" aria-label="Dislivello minimo">
-          <input type="range" id="dmax" name="dmax" min="200" max="2500" step="50" aria-label="Dislivello massimo">
-        </div>
-        <div class="presets" id="drop-presets">
-          <button type="button" class="chip" data-drop="200-800">fino a 800</button>
-          <button type="button" class="chip" data-drop="800-1200">800–1200</button>
-          <button type="button" class="chip" data-drop="1200-1600">1200–1600</button>
-          <button type="button" class="chip" data-drop="1600-2500">oltre 1600</button>
-        </div>
-      </fieldset>
-
-      <fieldset class="f-block">
-        <legend>Grado di pericolo massimo accettato</legend>
-        <div class="seg seg-danger" id="pmax-seg">
-          <label><input type="radio" name="pmax" value="1"><span class="dg dg-1">1</span></label>
-          <label><input type="radio" name="pmax" value="2"><span class="dg dg-2">2</span></label>
-          <label><input type="radio" name="pmax" value="3"><span class="dg dg-3">3</span></label>
-          <label><input type="radio" name="pmax" value="4"><span class="dg dg-4">4</span></label>
-          <label><input type="radio" name="pmax" value="5"><span class="dg dg-5">5</span></label>
-        </div>
-        <p class="hint" id="pmax-hint"></p>
-        <label class="check"><input type="checkbox" name="core" id="core"><span>Escludi le gite nella <b>zona critica</b> di un problema valanghivo (esposizione e quota)</span></label>
-        <label class="check"><input type="checkbox" name="unk" id="unk"><span>Mostra anche le gite con pericolo <b>non disponibile</b></span></label>
-      </fieldset>
-
-      <fieldset class="f-block">
-        <legend>Affollamento</legend>
-        <div class="seg seg-text" id="crowd-seg">
-          <label><input type="radio" name="cr" value="avoid"><span>Evita le gite affollate</span></label>
-          <label><input type="radio" name="cr" value="any"><span>Indifferente</span></label>
-          <label><input type="radio" name="cr" value="prefer"><span>Preferisco gite frequentate</span></label>
-        </div>
-      </fieldset>
-
-      <fieldset class="f-block">
-        <legend>Cosa conta di più</legend>
-        <div class="seg seg-text seg-wrap" id="preset-seg"></div>
-        <div class="weights" id="weights" hidden>
-          <label>Neve <input type="range" name="ws" min="0" max="100" step="5"><output></output></label>
-          <label>Meteo <input type="range" name="ww" min="0" max="100" step="5"><output></output></label>
-          <label>Innevamento alla partenza <input type="range" name="wc" min="0" max="100" step="5"><output></output></label>
-        </div>
-        <p class="hint" id="weights-hint"></p>
-      </fieldset>
-
-      <fieldset class="f-block">
-        <legend>Difficoltà</legend>
-        <div class="chips-toggle" id="grades"></div>
-      </fieldset>
-
-      <details class="f-more" id="more">
-        <summary>Altri filtri <span class="more-count" id="more-count"></span></summary>
-        <div class="f-block">
-          <label class="lbl" for="reg">Regione</label>
-          <select id="reg" name="reg">
-            <option value="">Piemonte e Valle d'Aosta</option>
-            <option value="Piemonte">Piemonte</option>
-            <option value="Valle d'Aosta">Valle d'Aosta</option>
-          </select>
-        </div>
-        <div class="f-block">
-          <label class="lbl" for="z">Zona del bollettino</label>
-          <select id="z" name="z"><option value="">Tutte le zone</option></select>
-        </div>
-        <fieldset class="f-block">
-          <legend>Esposizione</legend>
-          <div class="chips-toggle" id="expo"></div>
-          <p class="hint">Nessuna selezionata = tutte.</p>
-        </fieldset>
-        <div class="f-block two">
-          <div>
-            <label class="lbl" for="smin">Quota di partenza</label>
-            <select id="smin" name="smin">
-              <option value="0">qualsiasi</option>
-              <option value="1000">da 1000 m</option>
-              <option value="1500">da 1500 m</option>
-              <option value="1800">da 1800 m</option>
-              <option value="2000">da 2000 m</option>
-            </select>
-          </div>
-          <div>
-            <label class="lbl" for="port">Portage massimo</label>
-            <select id="port" name="port">
-              <option value="-1">qualsiasi</option>
-              <option value="0">sci ai piedi</option>
-              <option value="200">fino a 200 m</option>
-              <option value="400">fino a 400 m</option>
-            </select>
-          </div>
-        </div>
-        <label class="check"><input type="checkbox" name="grp" id="grp"><span>Una sola gita per punto di partenza (le altre dello stesso parcheggio nel dettaglio)</span></label>
-      </details>
-
-      <button type="button" class="btn btn-ghost reset" id="reset">Azzera filtri</button>
-    </form>
-    <div class="filters-foot">
-      <button type="button" class="btn btn-primary" id="apply-filters">Mostra le gite</button>
-    </div>
-  </aside>
-
-  <main class="results" id="results" tabindex="-1">
-    <div class="toolbar">
+  <div class="layout" id="layout" data-view="list">
+    <main class="results" id="results" tabindex="-1">
       <div class="search">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m13 13 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        <input type="search" id="q" placeholder="Cerca una gita per nome" aria-label="Cerca una gita per nome" enterkeyhint="search">
+        <span class="ic-slot" data-icon="search"></span>
+        <input type="search" id="q" placeholder="Cerca una gita o un comune" aria-label="Cerca una gita o un comune" enterkeyhint="search" autocomplete="off">
       </div>
-      <div class="toolbar-row">
-        <button type="button" class="btn btn-outline open-filters" id="open-filters" aria-controls="filters">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          Filtri <span class="badge-count" id="filter-count" hidden></span>
-        </button>
-        <div class="viewswitch" role="group" aria-label="Vista">
-          <button type="button" data-view="list" aria-pressed="true">Lista</button>
-          <button type="button" data-view="map" aria-pressed="false">Mappa</button>
+
+      <div class="quickbar">
+        <div class="field">
+          <span class="field-label" id="pmax-label">Pericolo massimo</span>
+          <div class="danger-picker" id="pmax" role="radiogroup" aria-labelledby="pmax-label"></div>
         </div>
+        <label class="field">
+          <span class="field-label">Dislivello</span>
+          <select id="drop"></select>
+        </label>
+        <label class="field">
+          <span class="field-label">Difficoltà</span>
+          <select id="gmax"></select>
+        </label>
+        <button type="button" class="btn btn-outline btn-filters" id="open-filters" aria-haspopup="dialog">
+          <span class="ic-slot" data-icon="sliders"></span>Altri filtri<span class="count" id="filter-count" hidden></span>
+        </button>
+      </div>
+
+      <div class="list-head">
+        <div id="summary" class="summary" aria-live="polite"></div>
         <label class="sort">
-          <span class="hide-sm">Ordina per</span>
-          <select id="sort" aria-label="Ordina per">
-            <option value="score">consiglio</option>
-            <option value="snow">neve</option>
-            <option value="weather">meteo</option>
-            <option value="drop">dislivello ↑</option>
+          <span>Ordina per</span>
+          <select id="sort">
+            <option value="score">consigliate</option>
+            <option value="snow">neve migliore</option>
+            <option value="weather">meteo migliore</option>
+            <option value="drop">dislivello</option>
           </select>
         </label>
       </div>
-    </div>
 
-    <div id="summary" class="summary" aria-live="polite"></div>
-    <ol id="list" class="list"></ol>
-    <div class="more-wrap"><button type="button" class="btn btn-outline" id="more-btn" hidden>Mostra altre gite</button></div>
-  </main>
+      <ol id="list" class="list"></ol>
+      <div class="more"><button type="button" class="btn btn-outline" id="more" hidden></button></div>
+    </main>
 
-  <section class="map-pane" id="map-pane" aria-label="Mappa delle zone e delle gite">
-    <div id="map" class="map"></div>
-    <div class="legend" id="legend"></div>
-  </section>
+    <section class="map-pane" aria-label="Mappa delle zone e delle gite">
+      <div id="map" class="map"></div>
+      <div class="legend" id="legend"></div>
+    </section>
+  </div>
+
+  <footer class="footer">
+    <p id="footer-data"></p>
+    <p>Dati: <a href="https://bollettini.aineva.it" target="_blank" rel="noopener">AINEVA</a> ·
+      <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) ·
+      <a href="https://www.avalanches.org" target="_blank" rel="noopener">EAWS</a> ·
+      <a href="https://www.gulliver.it" target="_blank" rel="noopener">Gulliver</a> (su autorizzazione, testi non ripubblicati) ·
+      mappa © OpenStreetMap, OpenTopoMap.</p>
+  </footer>
 </div>
 
-<footer class="foot">
-  <p>Dati: <a href="https://bollettini.aineva.it" target="_blank" rel="noopener">AINEVA</a> (open data) ·
-  meteo <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) ·
-  regioni <a href="https://www.avalanches.org" target="_blank" rel="noopener">EAWS</a> ·
-  itinerari e relazioni <a href="https://www.gulliver.it" target="_blank" rel="noopener">Gulliver</a> (su autorizzazione; i testi non sono ripubblicati) ·
-  mappa © OpenStreetMap, OpenTopoMap.</p>
-  <p id="foot-gen"></p>
-</footer>
+<button type="button" class="view-toggle" id="view-toggle" aria-pressed="false">
+  <span class="ic-slot" data-icon="map"></span><span>Mappa</span>
+</button>
 
-<dialog id="info" class="info" aria-labelledby="info-title">
-  <div class="info-head">
-    <h2 id="info-title">Come funziona e limiti</h2>
-    <button type="button" class="btn btn-icon" id="close-info" aria-label="Chiudi">✕</button>
+<dialog class="sheet" id="filters" aria-labelledby="filters-title">
+  <form id="filter-form" method="dialog" autocomplete="off">
+    <div class="sheet-head">
+      <h2 id="filters-title">Altri filtri</h2>
+      <button type="button" class="btn btn-icon" data-close aria-label="Chiudi"><span class="ic-slot" data-icon="close"></span></button>
+    </div>
+
+    <div class="sheet-body">
+      <fieldset class="group">
+        <legend>Sicurezza</legend>
+        <label class="check"><input type="checkbox" name="core"><span>Escludi le gite nella <b>zona critica</b> di un problema valanghivo (esposizione e quota)</span></label>
+        <label class="check"><input type="checkbox" name="unk"><span>Mostra anche le gite senza dato di pericolo</span></label>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Cosa conta di più</legend>
+        <div class="options" id="presets"></div>
+        <div class="weights" id="weights" hidden>
+          <label>Neve <output></output><input type="range" name="ws" min="0" max="100" step="5"></label>
+          <label>Meteo <output></output><input type="range" name="ww" min="0" max="100" step="5"></label>
+          <label>Innevamento alla partenza <output></output><input type="range" name="wc" min="0" max="100" step="5"></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Affollamento</legend>
+        <div class="options">
+          <label class="option"><input type="radio" name="cr" value="any"><span>Indifferente</span></label>
+          <label class="option"><input type="radio" name="cr" value="avoid"><span>Evita le gite affollate</span></label>
+          <label class="option"><input type="radio" name="cr" value="prefer"><span>Preferisco gite frequentate</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Dove</legend>
+        <div class="two">
+          <label class="field">
+            <span class="field-label">Regione</span>
+            <select name="reg">
+              <option value="">Tutte e due</option>
+              <option value="Piemonte">Piemonte</option>
+              <option value="Valle d'Aosta">Valle d'Aosta</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Zona del bollettino</span>
+            <select name="z" id="zone-select"><option value="">Tutte le zone</option></select>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Esposizione</legend>
+        <div class="chips" id="exposures"></div>
+        <p class="hint">Nessuna selezionata = tutte.</p>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Partenza</legend>
+        <div class="two">
+          <label class="field">
+            <span class="field-label">Quota minima</span>
+            <select name="smin">
+              <option value="0">Qualsiasi</option>
+              <option value="1000">Da 1000 m</option>
+              <option value="1500">Da 1500 m</option>
+              <option value="1800">Da 1800 m</option>
+              <option value="2000">Da 2000 m</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Portage massimo</span>
+            <select name="port">
+              <option value="-1">Qualsiasi</option>
+              <option value="0">Sci ai piedi</option>
+              <option value="200">Fino a 200 m</option>
+              <option value="400">Fino a 400 m</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" name="grp"><span>Una sola gita per parcheggio (le altre nel dettaglio)</span></label>
+      </fieldset>
+    </div>
+
+    <div class="sheet-foot">
+      <button type="button" class="btn btn-ghost" id="reset">Azzera tutto</button>
+      <button type="button" class="btn btn-primary" data-close id="apply"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet sheet-wide" id="info" aria-labelledby="info-title">
+  <div class="sheet-head">
+    <h2 id="info-title">Come funziona</h2>
+    <button type="button" class="btn btn-icon" data-close aria-label="Chiudi"><span class="ic-slot" data-icon="close"></span></button>
   </div>
-  <div class="info-body" id="info-body"></div>
+  <div class="sheet-body prose" id="info-body"></div>
 </dialog>
 
 <div id="toast" class="toast" role="status" hidden></div>
