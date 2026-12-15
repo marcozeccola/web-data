@@ -1,8 +1,8 @@
-// "Dove vado?" — ranks the ski-touring routes of the selected day in the browser.
+// "Where to?" — ranks the ski-touring routes of the selected day in the browser.
 // Data: web/data/*.json written by src/app_update.py. Nothing is sent anywhere.
 
 import { GRADES, EXPOSURES, makePresets, scoreRow, excludeReason, normText, setDefaultWeights } from './js/score.js';
-import { esc, isNum, n0, plural, DANGER, EXPOSURE_SHORT, GRADE_LABEL, ICON, localISO, longDay } from './js/format.js';
+import { esc, isNum, n0, plural, DANGER, EXPOSURE_SHORT, exposureLabel, GRADE_LABEL, ICON, localISO, longDay } from './js/format.js';
 import { DEFAULTS, DROP_PRESETS, readState, writeState, gradesUpTo, panelFilterCount } from './js/state.js';
 import { store, loadCore, loadExtras, loadDay, isDayLoaded, forgetDay, regionOf, zoneName } from './js/data.js';
 import { routeCard, routeDetail, routePopup, zonePopup, zoneTooltip } from './js/views/route.js';
@@ -81,9 +81,9 @@ function fillIcons(root = document) {
 
 function showFatal(error) {
   $('#summary').innerHTML = `<div class="banner banner-error" role="alert">
-    <p><b>Non riesco a caricare i dati.</b> ${esc(error?.message ?? error)}.</p>
-    <p>Controlla la connessione o riprova tra poco. Il bollettino ufficiale è su <a href="https://bollettini.aineva.it" target="_blank" rel="noopener">bollettini.aineva.it</a>.</p>
-    <button type="button" class="btn btn-primary" onclick="location.reload()">Riprova</button></div>`;
+    <p><b>Could not load the data.</b> ${esc(error?.message ?? error)}.</p>
+    <p>Check your connection or try again shortly. The official bulletin is at <a href="https://bollettini.aineva.it" target="_blank" rel="noopener">bollettini.aineva.it</a>.</p>
+    <button type="button" class="btn btn-primary" onclick="location.reload()">Try again</button></div>`;
   document.documentElement.dataset.ready = 'error';
   recordError(`fatal: ${error?.message}`);
 }
@@ -107,18 +107,18 @@ function weights() {
 
 function buildControls() {
   $('#pmax').innerHTML = [1, 2, 3, 4, 5].map((level) => `
-    <label title="Fino al grado ${level} – ${DANGER[level]}"><input type="radio" name="pmax" value="${level}"><span class="dg dg-${level}">${level}</span></label>`).join('');
+    <label title="Up to level ${level} – ${DANGER[level]}"><input type="radio" name="pmax" value="${level}"><span class="dg dg-${level}">${level}</span></label>`).join('');
   $('#drop').innerHTML = DROP_PRESETS.map((p) => `<option value="${p.value}">${p.label}</option>`).join('');
-  $('#gmax').innerHTML = '<option value="">Qualsiasi</option>'
-    + GRADES.map((g) => `<option value="${g}">Fino a ${g} · ${GRADE_LABEL[g]}</option>`).join('');
+  $('#gmax').innerHTML = '<option value="">Any</option>'
+    + GRADES.map((g) => `<option value="${g}">Up to ${g} · ${GRADE_LABEL[g]}</option>`).join('');
   $('#presets').innerHTML = Object.entries(presets).map(([key, p]) => `
     <label class="option"><input type="radio" name="p" value="${key}"><span>${esc(p.label)}</span></label>`).join('');
   $('#exposures').innerHTML = EXPOSURES.map((e) => `
-    <button type="button" class="chip" data-exposure="${esc(e)}" aria-pressed="false" title="${esc(e)}">${esc(EXPOSURE_SHORT[e])}</button>`).join('');
+    <button type="button" class="chip" data-exposure="${esc(e)}" aria-pressed="false" title="${esc(exposureLabel(e))}">${esc(EXPOSURE_SHORT[e])}</button>`).join('');
 
   const byRegion = new Map();
   for (const [id, name] of [...store.zoneNames].sort((a, b) => a[1].localeCompare(b[1], 'it'))) {
-    const region = regionOf(id) || 'Altro';
+    const region = regionOf(id) || 'Other';
     if (!byRegion.has(region)) byRegion.set(region, []);
     byRegion.get(region).push(`<option value="${esc(id)}">${esc(name)}</option>`);
   }
@@ -278,7 +278,7 @@ function resetFilters() {
   // Day and sort are not filters: keep them.
   state = { ...DEFAULTS, d: state.d, sort: state.sort };
   setState({});
-  toast('Filtri azzerati');
+  toast('Filters reset');
 }
 
 function setView(view) {
@@ -286,7 +286,7 @@ function setView(view) {
   $('#layout').dataset.view = view;
   const toggle = $('#view-toggle');
   toggle.setAttribute('aria-pressed', String(view === 'map'));
-  toggle.innerHTML = view === 'map' ? `${ICON.list}<span>Lista</span>` : `${ICON.map}<span>Mappa</span>`;
+  toggle.innerHTML = view === 'map' ? `${ICON.list}<span>List</span>` : `${ICON.map}<span>Map</span>`;
   if (view === 'map') mapView.refreshSize();
   else window.scrollTo({ top: $('#results').offsetTop - 8 });
 }
@@ -307,7 +307,7 @@ async function update() {
   ui.dayIndex = di;
   $('#days').innerHTML = dayTabs(store.days, di);
   $('#results').setAttribute('aria-busy', 'true');
-  if (!isDayLoaded(di)) $('#summary').innerHTML = '<p class="muted">Carico i dati del giorno…</p>';
+  if (!isDayLoaded(di)) $('#summary').innerHTML = '<p class="muted">Loading data for this day…</p>';
 
   let day;
   try {
@@ -334,8 +334,8 @@ function showDayError(error) {
   $('#list').innerHTML = '';
   $('#more').hidden = true;
   $('#summary').innerHTML = `<div class="banner banner-error" role="alert">
-    <p><b>Dati di questo giorno non disponibili.</b> ${esc(error.message)}.</p>
-    <button type="button" class="btn btn-outline" data-act="retry-day">Riprova</button></div>`;
+    <p><b>Data for this day not available.</b> ${esc(error.message)}.</p>
+    <button type="button" class="btn btn-outline" data-act="retry-day">Try again</button></div>`;
   mapView.setMarkers([]);
 }
 
@@ -414,22 +414,22 @@ function summaryHtml() {
   const { result, matched, hidden } = ui;
   const when = longDay(store.days[ui.dayIndex].date);
   const safety = [
-    hidden.danger && `${n0(hidden.danger)} con pericolo oltre il grado ${state.pmax}`,
-    hidden.core && `${n0(hidden.core)} in zona critica`,
-    hidden.unk && `${n0(hidden.unk)} senza dato di pericolo`,
+    hidden.danger && `${n0(hidden.danger)} with danger above level ${state.pmax}`,
+    hidden.core && `${n0(hidden.core)} in a critical area`,
+    hidden.unk && `${n0(hidden.unk)} without danger data`,
   ].filter(Boolean);
-  const safetyLine = safety.length ? `<p class="summary-hidden">Nascoste per sicurezza: ${safety.join(' · ')}.</p>` : '';
+  const safetyLine = safety.length ? `<p class="summary-hidden">Hidden for safety: ${safety.join(' · ')}.</p>` : '';
   const caution = state.pmax >= 3
-    ? '<p class="summary-caution">Dal grado 3 servono esperienza e scelte di itinerario molto prudenti.</p>' : '';
+    ? '<p class="summary-caution">From level 3 up, experience and very cautious route choices are needed.</p>' : '';
 
   if (!result.length) {
-    return `<h2>Nessuna gita per ${esc(when)}</h2>${safetyLine}
-      <p class="muted">Prova ad allargare dislivello, difficoltà o zona${state.q ? ', o cambia la ricerca' : ''}.</p>
-      <button type="button" class="btn btn-outline btn-sm" data-act="reset">Azzera i filtri</button>`;
+    return `<h2>No tours for ${esc(when)}</h2>${safetyLine}
+      <p class="muted">Try widening the elevation gain, difficulty or zone${state.q ? ', or change the search' : ''}.</p>
+      <button type="button" class="btn btn-outline btn-sm" data-act="reset">Reset filters</button>`;
   }
   const grouped = state.grp && matched > result.length
-    ? `<p class="summary-hidden">In elenco una gita per parcheggio: ${n0(result.length)}. Le altre sono nel dettaglio di ogni gita.</p>` : '';
-  return `<h2>${plural(matched, 'gita', 'gite')} per ${esc(when)}</h2>${grouped}${safetyLine}${caution}`;
+    ? `<p class="summary-hidden">One tour per car park is listed: ${n0(result.length)}. The others are in each tour's details.</p>` : '';
+  return `<h2>${plural(matched, 'tour', 'tours')} for ${esc(when)}</h2>${grouped}${safetyLine}${caution}`;
 }
 
 function renderList() {
@@ -451,8 +451,8 @@ function renderList() {
   const rest = ui.result.length - shown.length;
   const more = $('#more');
   more.hidden = rest <= 0;
-  more.textContent = `Mostra altre ${Math.min(PAGE_SIZE, rest)} (ne restano ${n0(rest)})`;
-  $('#apply').textContent = ui.matched ? `Mostra ${plural(ui.matched, 'gita', 'gite')}` : 'Nessuna gita: chiudi';
+  more.textContent = `Show ${Math.min(PAGE_SIZE, rest)} more (${n0(rest)} left)`;
+  $('#apply').textContent = ui.matched ? `Show ${plural(ui.matched, 'tour', 'tours')}` : 'No tours: close';
 
   mapView.setMarkers(shown.slice(0, MAX_MARKERS).map((item, i) => ({
     id: item.id, lat: item.route.lat, lon: item.route.lon, rank: i + 1, title: item.route.title,
@@ -508,7 +508,7 @@ function onAction(e) {
     case 'zone-filter': {
       const zone = state.z === el.dataset.zone ? '' : el.dataset.zone;
       mapView.closePopup();
-      setState({ z: zone }).then(() => toast(zone ? `Solo la zona ${zoneName(zone)}` : 'Tutte le zone'));
+      setState({ z: zone }).then(() => toast(zone ? `Only zone ${zoneName(zone)}` : 'All zones'));
       if (zone && ui.view === 'map') setView('list');
       break;
     }

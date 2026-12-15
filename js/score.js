@@ -20,13 +20,13 @@ export function makePresets(metaWeights = {}) {
   const num = (v, fallback) => (isNum(v) ? v : fallback);
   return {
     neve: {
-      label: 'La neve prima di tutto',
+      label: 'Snow first',
       snow: num(metaWeights.snow, 0.6), weather: num(metaWeights.weather, 0.25), cover: num(metaWeights.snow_cover, 0.15),
     },
-    equi: { label: 'Equilibrato', snow: 0.45, weather: 0.35, cover: 0.2 },
-    sole: { label: 'Voglio il bel tempo', snow: 0.35, weather: 0.5, cover: 0.15 },
-    piedi: { label: 'Poco portage', snow: 0.45, weather: 0.2, cover: 0.35 },
-    custom: { label: 'Personalizzato' },
+    equi: { label: 'Balanced', snow: 0.45, weather: 0.35, cover: 0.2 },
+    sole: { label: 'Good weather first', snow: 0.35, weather: 0.5, cover: 0.15 },
+    piedi: { label: 'Little carrying', snow: 0.45, weather: 0.2, cover: 0.35 },
+    custom: { label: 'Custom' },
   };
 }
 
