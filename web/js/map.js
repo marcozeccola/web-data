@@ -16,11 +16,11 @@ export function initMap(el, geo, callbacks) {
   L = window.L;
   handlers = callbacks;
   if (!L) {
-    el.innerHTML = '<p class="map-msg">Mappa non disponibile: la libreria cartografica non è stata caricata. La lista funziona comunque.</p>';
+    el.innerHTML = '<p class="map-msg">Map not available: the map library could not be loaded. The list still works.</p>';
     return;
   }
   if (!Array.isArray(geo?.features)) {
-    el.innerHTML = '<p class="map-msg">Mappa non disponibile: confini delle zone non caricati.</p>';
+    el.innerHTML = '<p class="map-msg">Map not available: zone boundaries not loaded.</p>';
     return;
   }
 

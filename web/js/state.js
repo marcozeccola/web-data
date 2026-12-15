@@ -9,11 +9,11 @@ export const DROP_MIN = 200;
 export const DROP_MAX = 2500;
 
 export const DROP_PRESETS = [
-  { value: `${DROP_MIN}-${DROP_MAX}`, label: 'Qualsiasi' },
-  { value: `${DROP_MIN}-800`, label: 'Fino a 800 m' },
+  { value: `${DROP_MIN}-${DROP_MAX}`, label: 'Any' },
+  { value: `${DROP_MIN}-800`, label: 'Up to 800 m' },
   { value: '800-1200', label: '800 – 1200 m' },
   { value: '1200-1600', label: '1200 – 1600 m' },
-  { value: `1600-${DROP_MAX}`, label: 'Oltre 1600 m' },
+  { value: `1600-${DROP_MAX}`, label: 'Over 1600 m' },
 ];
 
 export const DEFAULTS = Object.freeze({
@@ -90,7 +90,7 @@ export function gradesUpTo(gmax) {
   return i < 0 ? null : new Set(GRADES.slice(0, i + 1));
 }
 
-/** Number of filters that differ from the defaults inside the "Altri filtri" panel. */
+/** Number of filters that differ from the defaults inside the "More filters" panel. */
 export function panelFilterCount(s) {
   return [
     s.core, s.unk, s.cr !== DEFAULTS.cr, s.p !== DEFAULTS.p, s.reg, s.z, s.exp, s.smin, s.port >= 0, !s.grp,

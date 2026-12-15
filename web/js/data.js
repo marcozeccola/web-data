@@ -21,7 +21,7 @@ async function getJSON(path) {
   try {
     return await res.json();
   } catch {
-    throw new Error(`${path}: JSON non valido`);
+    throw new Error(`${path}: invalid JSON`);
   }
 }
 

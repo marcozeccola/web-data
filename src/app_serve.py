@@ -24,6 +24,14 @@ class Server(http.server.ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
 
 
+class Handler(http.server.SimpleHTTPRequestHandler):
+    # Without this header browsers guess how long to keep each file, and after an edit they can mix
+    # a new index.html with old scripts. "no-cache" makes them ask the server every time.
+    def end_headers(self) -> None:
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=8000)
@@ -44,7 +52,7 @@ def main() -> None:
         if done.returncode != 0:
             print("update failed: serving the previous data", flush=True)
     WEB.mkdir(exist_ok=True)
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(WEB))
+    handler = functools.partial(Handler, directory=str(WEB))
     try:
         httpd = Server(("127.0.0.1", args.port), handler)
     except OSError as e:

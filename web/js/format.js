@@ -1,4 +1,4 @@
-// Italian labels, number/date formatting and inline SVG icons.
+// English labels, number/date formatting and inline SVG icons.
 
 export const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -6,9 +6,9 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
 
-const nf0 = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0 });
-const nf1 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const nf2 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const n0 = (v, fallback = '–') => (isNum(v) ? nf0.format(v) : fallback);
 export const n1 = (v, fallback = '–') => (isNum(v) ? nf1.format(v) : fallback);
@@ -19,63 +19,87 @@ export const plural = (n, one, many) => `${n0(n)} ${n === 1 ? one : many}`;
 
 // ---------- domain labels ----------
 
-export const DANGER = { 1: 'Debole', 2: 'Moderato', 3: 'Marcato', 4: 'Forte', 5: 'Molto forte' };
+export const DANGER = { 1: 'Low', 2: 'Moderate', 3: 'Considerable', 4: 'High', 5: 'Very high' };
 
 const PROBLEM = {
-  new_snow: 'Neve fresca',
-  wind_slab: 'Neve ventata',
-  persistent_weak_layers: 'Strati deboli persistenti',
-  wet_snow: 'Neve bagnata',
-  gliding_snow: 'Valanghe di slittamento',
-  cornices: 'Cornici',
-  no_distinct_avalanche_problem: 'Nessun problema evidente',
-  favourable_situation: 'Situazione favorevole',
+  new_snow: 'New snow',
+  wind_slab: 'Wind slab',
+  persistent_weak_layers: 'Persistent weak layers',
+  wet_snow: 'Wet snow',
+  gliding_snow: 'Gliding snow',
+  cornices: 'Cornices',
+  no_distinct_avalanche_problem: 'No distinct avalanche problem',
+  favourable_situation: 'Favourable situation',
 };
 export const problemLabel = (type) => PROBLEM[type] || String(type || '').replace(/_/g, ' ');
 
-export const TENDENCY = { steady: 'stabile', increasing: 'in aumento', decreasing: 'in diminuzione' };
-export const PERIOD = { all: '', am: ' (mattino)', pm: ' (pomeriggio)' };
+export const TENDENCY = { steady: 'steady', increasing: 'increasing', decreasing: 'decreasing' };
+export const PERIOD = { all: '', am: ' (morning)', pm: ' (afternoon)' };
 
-// Bulletins use English compass codes; routes use Italian words. ASPECTS is clockwise from north.
+// Bulletins use English compass codes; routes use Italian words (data values, translated only for display). ASPECTS is clockwise from north.
 export const ASPECTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-export const ASPECT_IT = { N: 'N', NE: 'NE', E: 'E', SE: 'SE', S: 'S', SW: 'SO', W: 'O', NW: 'NO' };
 export const EXPOSURE_SHORT = {
-  Nord: 'N', 'Nord-Est': 'NE', Est: 'E', 'Sud-Est': 'SE', Sud: 'S', 'Sud-Ovest': 'SO', Ovest: 'O', 'Nord-Ovest': 'NO',
-  Varie: 'Varie', Tutte: 'Tutte',
+  Nord: 'N', 'Nord-Est': 'NE', Est: 'E', 'Sud-Est': 'SE', Sud: 'S', 'Sud-Ovest': 'SW', Ovest: 'W', 'Nord-Ovest': 'NW',
+  Varie: 'Various', Tutte: 'All',
 };
 const EXPOSURE_ASPECT = {
   Nord: 'N', 'Nord-Est': 'NE', Est: 'E', 'Sud-Est': 'SE', Sud: 'S', 'Sud-Ovest': 'SW', Ovest: 'W', 'Nord-Ovest': 'NW',
 };
 
+const EXPOSURE_LABEL = {
+  Nord: 'North', 'Nord-Est': 'North-east', Est: 'East', 'Sud-Est': 'South-east',
+  Sud: 'South', 'Sud-Ovest': 'South-west', Ovest: 'West', 'Nord-Ovest': 'North-west', Varie: 'Various', Tutte: 'All',
+};
+export const exposureLabel = (e) => EXPOSURE_LABEL[e] || e || '';
+
+// Snow and avalanche values of the Gulliver reports, as stored in observations.json.
+const REPORT_LABEL = {
+  Polverosa: 'powder', 'Polverosa pesante': 'heavy powder',
+  'Farinosa compatta': 'compact powder', 'Farinosa ventata': 'wind-packed powder',
+  'Primaverile/trasformata': 'spring / corn snow', Bagnata: 'wet snow', Assente: 'no snow',
+  'Crosta da vento/sastrugi': 'wind crust / sastrugi',
+  'Crosta da rigelo portante': 'supportive melt-freeze crust',
+  'Crosta da rigelo non portante': 'breakable melt-freeze crust',
+  Nessuno: 'none',
+  'Visto valanghe a pera esistenti': 'existing loose-snow avalanches seen',
+  'Visto valanghe lastroni esistenti': 'existing slab avalanches seen',
+  'Visto cadere valanghe a pera': 'loose-snow avalanches seen releasing',
+  'Visto cadere valanghe a lastroni': 'slab avalanches seen releasing',
+  'Sentito assestamenti': 'whumpfing heard',
+  'Osservato fratture nel manto': 'cracks seen in the snowpack',
+  'Provocato fratture al manto': 'cracks triggered in the snowpack',
+};
+export const reportLabel = (v) => REPORT_LABEL[v] || v || '';
+
 export const GRADE_LABEL = {
-  MS: 'medio sciatore', MSA: 'medio sciatore, alpinistico',
-  BS: 'buon sciatore', BSA: 'buon sciatore, alpinistico',
-  OS: 'ottimo sciatore', OSA: 'ottimo sciatore, alpinistico',
+  MS: 'average skier', MSA: 'average skier, mountaineering terrain',
+  BS: 'good skier', BSA: 'good skier, mountaineering terrain',
+  OS: 'expert skier', OSA: 'expert skier, mountaineering terrain',
 };
 
 // The snow model predicts five families, each grouping some of Gulliver's snow categories.
 export const SNOW_FAMILY = {
-  powder: { label: 'Polverosa', cats: 'Polverosa' },
-  spring: { label: 'Trasformata', cats: 'Primaverile / trasformata' },
-  compact: { label: 'Farinosa compatta / ventata', cats: 'Farinosa compatta, farinosa ventata, crosta da rigelo portante' },
-  crust: { label: 'Crosta', cats: 'Crosta da vento / sastrugi, crosta da rigelo non portante' },
-  wet_heavy: { label: 'Bagnata / pesante', cats: 'Bagnata, polverosa pesante' },
+  powder: { label: 'Powder', cats: 'powder' },
+  spring: { label: 'Spring snow', cats: 'spring / corn snow' },
+  compact: { label: 'Compact / wind-packed', cats: 'compact powder, wind-packed powder, supportive melt-freeze crust' },
+  crust: { label: 'Crust', cats: 'wind crust / sastrugi, breakable melt-freeze crust' },
+  wet_heavy: { label: 'Wet / heavy', cats: 'wet snow, heavy powder' },
 };
-export const familyLabel = (f) => SNOW_FAMILY[f]?.label ?? 'tipo n.d.';
+export const familyLabel = (f) => SNOW_FAMILY[f]?.label ?? 'type n/a';
 
-export const CONFIDENCE = { high: 'alta', medium: 'media', low: 'bassa' };
-export const COMPONENT = { snow: 'Neve', weather: 'Meteo', cover: 'Innevamento alla partenza' };
+export const CONFIDENCE = { high: 'high', medium: 'medium', low: 'low' };
+export const COMPONENT = { snow: 'Snow', weather: 'Weather', cover: 'Snow cover at the start' };
 
 export function crowdLabel(crowd) {
   if (!isNum(crowd)) return null;
-  if (crowd < 0.25) return 'poco frequentata';
-  return crowd < 0.6 ? 'frequentata' : 'molto frequentata';
+  if (crowd < 0.25) return 'quiet';
+  return crowd < 0.6 ? 'busy' : 'very busy';
 }
 
 export function elevationRange(lo, hi) {
-  if (lo == null && hi == null) return 'tutte le quote';
-  if (lo == null) return `sotto ${n0(hi)} m`;
-  if (hi == null) return `sopra ${n0(lo)} m`;
+  if (lo == null && hi == null) return 'all elevations';
+  if (lo == null) return `below ${n0(hi)} m`;
+  if (hi == null) return `above ${n0(lo)} m`;
   return `${n0(lo)}–${n0(hi)} m`;
 }
 
@@ -94,13 +118,13 @@ export function localISO(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-const formatDay = (s, opts) => parseDate(s)?.toLocaleDateString('it-IT', opts) ?? '–';
+const formatDay = (s, opts) => parseDate(s)?.toLocaleDateString('en-GB', opts) ?? '–';
 
-/** "sab 28 nov" */
+/** "Sat 28 Nov" */
 export const shortDay = (s) => formatDay(s, { weekday: 'short', day: 'numeric', month: 'short' });
-/** "28 nov" */
+/** "28 Nov" */
 export const dayMonth = (s) => formatDay(s, { day: 'numeric', month: 'short' });
-/** "sabato 28 novembre" */
+/** "Saturday 28 November" */
 export const longDay = (s) => formatDay(s, { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** Timestamp shown in Italian time; a timestamp without offset is taken as UTC. */
@@ -108,32 +132,32 @@ export function dateTime(iso) {
   if (!iso) return '–';
   const d = new Date(/(Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : `${iso}Z`);
   if (Number.isNaN(d.getTime())) return String(iso);
-  return d.toLocaleString('it-IT', {
+  return d.toLocaleString('en-GB', {
     timeZone: 'Europe/Rome', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
   });
 }
 
-/** "Oggi", "Domani", "Dopodomani", "Ieri" or the weekday name. */
+/** "Today", "Tomorrow", "Day after tomorrow", "Yesterday" or the weekday name. */
 export function relativeDay(s, now = new Date()) {
   const d = parseDate(s);
   if (!d) return '–';
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
   const diff = Math.round((d - today) / 86_400_000);
-  const named = { [-1]: 'Ieri', 0: 'Oggi', 1: 'Domani', 2: 'Dopodomani' }[diff];
-  return named ?? d.toLocaleDateString('it-IT', { weekday: 'long' }).replace(/^./, (c) => c.toUpperCase());
+  const named = { [-1]: 'Yesterday', 0: 'Today', 1: 'Tomorrow', 2: 'Day after tomorrow' }[diff];
+  return named ?? d.toLocaleDateString('en-GB', { weekday: 'long' }).replace(/^./, (c) => c.toUpperCase());
 }
 
 /** Sky in plain words, from cloud cover and precipitation during the day. */
 export function sky(w) {
-  if (!w) return { key: 'na', label: 'meteo n.d.' };
+  if (!w) return { key: 'na', label: 'weather n/a' };
   const { cloud, precip, snowfall } = w;
-  if (isNum(snowfall) && snowfall >= 1) return { key: 'snow', label: `neve ${n0(snowfall)} cm` };
-  if (isNum(precip) && precip >= 1) return { key: 'rain', label: `pioggia ${n1(precip)} mm` };
-  if (!isNum(cloud)) return { key: 'na', label: 'nuvolosità n.d.' };
-  if (cloud < 20) return { key: 'sun', label: 'sereno' };
-  if (cloud < 50) return { key: 'part', label: 'poco nuvoloso' };
-  if (cloud < 80) return { key: 'part', label: 'nuvoloso' };
-  return { key: 'cloud', label: 'coperto' };
+  if (isNum(snowfall) && snowfall >= 1) return { key: 'snow', label: `snow ${n0(snowfall)} cm` };
+  if (isNum(precip) && precip >= 1) return { key: 'rain', label: `rain ${n1(precip)} mm` };
+  if (!isNum(cloud)) return { key: 'na', label: 'cloud cover n/a' };
+  if (cloud < 20) return { key: 'sun', label: 'clear' };
+  if (cloud < 50) return { key: 'part', label: 'partly cloudy' };
+  if (cloud < 80) return { key: 'part', label: 'mostly cloudy' };
+  return { key: 'cloud', label: 'overcast' };
 }
 
 // ---------- icons ----------
@@ -183,7 +207,7 @@ export function compass(aspects, routeExposure, size = 56) {
     return `<circle cx="${x}" cy="${y}" r="4.2" class="me"/>`;
   })() : '';
 
-  const label = sortAspects([...on]).map((a) => ASPECT_IT[a]).join(', ') || 'nessuna';
-  return `<svg class="compass" viewBox="0 0 64 64" width="${size}" height="${size}" role="img" aria-label="Esposizioni del problema: ${esc(label)}">`
+  const label = sortAspects([...on]).join(', ') || 'none';
+  return `<svg class="compass" viewBox="0 0 64 64" width="${size}" height="${size}" role="img" aria-label="Aspects of the problem: ${esc(label)}">`
     + `${sectors}<text x="32" y="9.5" text-anchor="middle" class="cn">N</text>${dot}</svg>`;
 }
