@@ -4,3 +4,9 @@ __pycache__/
 *.pyc
 # course material, not ours to publish
 slides/
+# internal notes and drafts
+/instructions.md
+/PIANO_APP.md
+/presentation/*
+!/presentation/project_presentation_en_v4.pptx
+~$*
